@@ -1,3 +1,4 @@
+import { bindPictureObjects } from './picture-object-menu.js';
 import { isoDay, ordinal } from './timeline.js';
 import { bindPictureOrder } from './picture-order.js';
 import './picture-edit.css';
@@ -17,8 +18,9 @@ function hitPart(target, stage, svg, clientX) {
 }
 
 export function bindPictureTasks(workspace, svg, editing, signal) {
-  const {onEdit, onCommit, onMilestoneDate} = editing;
+  const {onCommit, onMilestoneDate} = editing;
   const order = bindPictureOrder(workspace, svg, editing, signal);
+  const objects = bindPictureObjects(workspace,svg,editing,order,signal);
   const viewport = workspace.querySelector('.picture-viewport');
   const feedback = document.createElement('div');
   feedback.className = 'picture-date-preview';
@@ -98,7 +100,7 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     const item = gripItem || event.target;
     const stage = item.closest('[data-phase-index]');
     const project = order.project(item);
-    if ((!stage && !project) || gesture || event.shiftKey || event.button !== 0 || !event.isPrimary) return;
+    if ((!stage && !project) || gesture || event.shiftKey || event.ctrlKey || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     edges.hidden = true;
     order.hideGrip();
@@ -149,8 +151,11 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
       return;
     }
     stop();
-    if (!g.moved && g.part === 'project') order.editProject(g.item,event);
-    else if (!g.moved) onEdit(g.id, ['milestone','status'].includes(g.part) ? g.part : 'task', event);
+    if (!g.moved) {
+      const field = ['milestone','status','project'].includes(g.part) ? g.part : 'task';
+      if (event.pointerType==='touch') objects.activate(g.item,field,event);
+      else objects.select(g.item,field);
+    }
     else if (g.part === 'milestone' && g.nextDate !== g.originalDate) onMilestoneDate(g.id, isoDay(g.nextDate));
     else if (g.start !== g.nextStart || g.end !== g.nextEnd) onCommit(g.id, isoDay(g.nextStart), isoDay(g.nextEnd));
   }, {signal});
@@ -160,4 +165,5 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
   window.addEventListener('blur', stop, {signal});
   window.addEventListener('keydown', event => { if (gesture && event.key === 'Escape') { event.preventDefault(); stop(); } }, {capture: true, signal});
   signal.addEventListener('abort', () => { stop(); edges.remove(); feedback.remove(); }, {once: true});
+  return objects;
 }

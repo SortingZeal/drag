@@ -70,7 +70,15 @@ export function pasteIntoRoadmap(model, object, target, newId) {
     }
     copy.id = freshId();
     if (kind === 'project') {
-      for (const phase of copy.phases) phase.id = freshId();
+      const replacements = new Map();
+      for (const phase of copy.phases) {
+        const id = freshId();
+        replacements.set(phase.id, id);
+        phase.id = id;
+      }
+      if (Array.isArray(copy.pictureRows)) {
+        copy.pictureRows = copy.pictureRows.filter(Array.isArray).map(row => row.map(id => replacements.get(id)).filter(Boolean));
+      }
       projectIndex++;
       assertImportModelBudget({projects: [...model.projects, copy]});
       model.projects.splice(projectIndex, 0, copy);

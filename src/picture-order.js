@@ -96,13 +96,14 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     item.setAttribute('tabindex', item === stop ? '0' : '-1');
     item.setAttribute('aria-label', item.querySelector(':scope > title')?.textContent || nameOf(item));
     item.setAttribute('aria-describedby', hint.id);
-    item.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+    item.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Shift+F10');
+    item.setAttribute('aria-haspopup','menu');
     const title = item.querySelector(':scope > title') || document.createElementNS(svg.namespaceURI,'title');
     title.dataset.pictureHint = title.textContent;
     const instruction = item.matches(phase)
       ? t('上下拖曳排序，左右拖曳調整日期。', 'Drag up or down to reorder, left or right to change dates.')
       : t('上下拖曳專案以排序。', 'Drag this project up or down to reorder.');
-    title.textContent = (title.textContent || nameOf(item)) + '\n' + instruction;
+    title.textContent = (title.textContent || nameOf(item)) + '\n' + instruction + ' ' + t('右鍵查看屬性。','Right-click for properties.');
     if (!title.parentNode) item.prepend(title);
   }
   function choose(item) {
@@ -204,6 +205,13 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       }
     }
     const box = rectOf(barOf(candidate));
+    const differentLane = item.dataset.lane !== candidate.dataset.lane;
+    if (same && differentLane && Math.abs(y-middle(box)) <= box.height * .25) {
+      const lane = Number(candidate.dataset.lane);
+      return {target:indexOf(candidate), edge:svg.canShareRow(source.project, source.phase, lane) ? 'join' : 'blocked',
+        members:stages.filter(stage => Number(stage.dataset.lane)===lane).map(stage=>stage.dataset.phaseId),
+        bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom}, name:nameOf(candidate)};
+    }
     return {target:indexOf(candidate), edge:edge ?? edgeAt(box, y, dy),
       bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom},
       name:nameOf(candidate), projectName:nameOf(label)};
@@ -213,6 +221,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
   function clear() {
     guide.hidden = true;
     sourceOutline.hidden = true;
+    sourceOutline.replaceChildren();
     dest = null;
     lastPoint = null;
     cancelAnimationFrame(autoScroll);
@@ -240,7 +249,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     guide.hidden = !dest;
     if (!autoScroll) autoScroll = requestAnimationFrame(scroll);
     const area = rectOf(workspace), sourceBox = rectOf(barOf(item));
-    Object.assign(sourceOutline.style,{left:(sourceBox.left-area.left)+'px',top:(sourceBox.top-area.top)+'px',
+    Object.assign(sourceOutline.style,{left:(sourceBox.left-area.left)+'px',top:(y-area.top-sourceBox.height/2)+'px',
       width:sourceBox.width+'px',height:sourceBox.height+'px'});
     if (!dest) return;
     const {bounds,edge,name} = dest;
@@ -250,9 +259,14 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     guide.style.left = (left-area.left)+'px';
     guide.style.width = Math.max(2,right-left)+'px';
     guide.style.top = ((edge === 'after' ? bounds.bottom : bounds.top)-area.top)+'px';
-    guide.style.height = (edge === 'inside' ? bounds.height : 0)+'px';
+    guide.style.height = (['inside','join','blocked'].includes(edge) ? bounds.height : 0)+'px';
     caption.textContent = edge === 'inside' ? t('移入','Move into') + ' ' + name
       : (edge === 'before' ? t('移至之前','Move before') : t('移至之後','Move after')) + ' · ' + name;
+    if (edge === 'join') {
+      sourceOutline.style.top = (middle(bounds) - area.top - sourceBox.height / 2)+'px';
+      caption.textContent = t('吸附到同一列','Snap to this row') + ' · ' + name;
+    }
+    if (edge === 'blocked') caption.textContent = t('此列的日期或標籤會重疊','Dates or labels overlap in this row');
     if (dest.projectName && indexOf(item).project !== dest.target.project) caption.textContent = dest.projectName + ' › ' + caption.textContent;
     const captionLeft = Math.max(view.left+4, Math.min(x-caption.offsetWidth/2,view.right-caption.offsetWidth-4));
     caption.style.left = (captionLeft-left)+'px';
@@ -261,15 +275,31 @@ export function bindPictureOrder(workspace, svg, api, signal) {
   signal.addEventListener('abort', () => { clear(); guide.remove(); hint.remove(); status.remove(); grip.remove(); sourceOutline.remove(); }, {once:true});
   return {
     choose, mark, clear, hideGrip, showGrip,
-    start() { sourceOutline.hidden = false; },
+    start(item) {
+      const face = barOf(item);
+      const box = face.getBBox();
+      const preview = document.createElementNS(svg.namespaceURI,'svg');
+      preview.setAttribute('viewBox',[box.x,box.y,box.width,box.height].join(' '));
+      preview.setAttribute('preserveAspectRatio','none');
+      const copy = item.cloneNode(true);
+      copy.removeAttribute('transform');
+      copy.removeAttribute('tabindex');
+      copy.removeAttribute('role');
+      copy.removeAttribute('aria-pressed');
+      for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+      preview.append(copy);
+      sourceOutline.replaceChildren(preview);
+      sourceOutline.hidden = false;
+    },
     grippedItem: target => target === grip ? gripItem : null,
     project: target => target.closest(projectLabel),
-    editProject: (item,event) => api.onEditProject(indexOf(item).project,event),
     commit(item) {
       const to = dest;
       clear();
       if (to) {
-        api.onReorder(indexOf(item), to.target, to.edge);
+        if (to.edge === 'blocked') return;
+        if (to.edge === 'join') api.onPlaceRow(indexOf(item),to.members);
+        else api.onReorder(indexOf(item), to.target, to.edge);
         finish(item, false);
       }
     },

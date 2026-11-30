@@ -1,3 +1,4 @@
+import { fitsPictureRow, layoutPictureRows } from './picture-rows.js';
 import { isValidDate, taskProgress } from './model.js';
 import { pictureDisplayRange, pictureDateLine } from './align-start.js';
 import { t as translate } from './i18n.js';
@@ -306,7 +307,7 @@ export function renderSimple(model,options={}){
   const headerHeight = todayX === null ? 138 : 162;
   const title=typeof settings.title==='string'&&settings.title.trim()?settings.title:typeof model.title==='string'&&model.title.trim()?model.title:translate('專案時程規劃','Project roadmap'),titleLines=wrap(title,RIGHT-LEFT-24,70,measure,900),headingY=52+titleLines.length*80,bodyY=headingY+headerHeight;
   const layouts=model.projects.map((project,pi)=>{
-    const fill=color(project.color),projectFont=size(project.fontSize,30),projectName=String(project.name??translate('未命名專案','Untitled project')),projectLines=wrap(projectName,CHART-196,projectFont,measure),status=typeof project.status==='string'?project.status:'',statusLines=status?wrap(status,CHART-196,16,measure):[],lanes=[];
+    const fill=color(project.color),projectFont=size(project.fontSize,30),projectName=String(project.name??translate('未命名專案','Untitled project')),projectLines=wrap(projectName,CHART-196,projectFont,measure),status=typeof project.status==='string'?project.status:'',statusLines=status?wrap(status,CHART-196,16,measure):[];
     const phases = [];
     for (const [fi, phase] of project.phases.entries()) {
       const milestone = readTaskMilestone(phase);
@@ -337,16 +338,9 @@ export function renderSimple(model,options={}){
       const left = Math.min(x, labelX - labelWidth / 2 - 2), right = Math.max(x + barWidth, labelX + labelWidth / 2 + 2);
       const entry = {phase, fi, label, caption, progress, badge, barVisible, outside, arrow, tip,
         x, barWidth, outsideLabel, labelX, labelWidth, fontSize, lines, left, right, milestone, note};
-      let lane = project.pictureTaskLayout === 'ordered' ? -1 : lanes.findIndex(items => items.every(item => {
-        const barsApart = !barVisible || !item.barVisible || right <= item.left + .01 || left + .01 >= item.right;
-        const badgesApart = !badge || !item.badge || badge.x + badge.width + 4 <= item.badge.x || item.badge.x + item.badge.width + 4 <= badge.x;
-        return barsApart && badgesApart;
-      }));
-      if (lane < 0) { lane = lanes.length; lanes.push([]); }
-      entry.lane = lane;
-      lanes[lane].push(entry);
       phases.push(entry);
     }
+    const lanes = layoutPictureRows(project, phases);
     let lanesHeight = 0;
     const laneOffsets = lanes.map(items => {
       const bars = items.filter(item => item.barVisible);
@@ -357,7 +351,7 @@ export function renderSimple(model,options={}){
       return {barY, barHeight};
     });
     const leftHeight = projectLines.length * projectFont * 1.15 + statusLines.length * 18.4 + 24;
-    return {project,pi,fill,projectFont,projectName,projectLines,status,statusLines,phases,laneOffsets,lanesHeight,
+    return {project,pi,fill,projectFont,projectName,projectLines,status,statusLines,phases,lanes,laneOffsets,lanesHeight,
       height: Math.max(96, leftHeight, lanesHeight + 20)};
   });
   const rowsHeight=layouts.reduce((n,l)=>n+l.height,0),viewHeight=Math.max(1080,bodyY+Math.max(rowsHeight,110)+48),viewWidth=viewHeight*16/9,offsetX=(viewWidth-WIDTH)/2;
@@ -453,6 +447,12 @@ export function renderSimple(model,options={}){
     if(!phases.length&&!project.phases.length){const empty=translate('尚無階段','No tasks yet');blockText(group,empty,CHART+140,l.height/2,24,'empty-project',[empty],'#63758a');}rowY+=l.height;
   }
   node('rect',{x:LEFT,y:headingY,width:RIGHT-LEFT,height:headerHeight+rowsHeight,rx:10,fill:'none',stroke:GRID,'stroke-width':1.5},content);
+  svg.canShareRow = (project, from, lane) => {
+    const layout = layouts[project];
+    const source = layout.phases.find(entry => entry.fi === from);
+    return source && layout.lanes[lane]?.every(other => fitsPictureRow(source, other)
+      && (source.phase.end < other.phase.start || source.phase.start > other.phase.end));
+  };
   svg.xAtDate = (date, inclusive = false) => offsetX + toX(date, inclusive);
   svg.dateAtX = x => toDate(x - offsetX);
   svg.layoutInfo={width,height,range:{start,end},projects:model.projects.length,phases:phaseCount,scale:Math.min(1,1080/viewHeight),milestoneShape:markerShape,axis:'first-year-months-then-quarters'};node('metadata',{'data-role':'layout-info'},svg).textContent=JSON.stringify(svg.layoutInfo);return svg;

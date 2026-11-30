@@ -166,7 +166,8 @@ test('dragging the grip across a shared lane reorders without changing dates and
 test('picture progress at 100 sets the status and undo restores both fields',async({page})=>{
   await mount(page);
   const bar=stage(page,'brief').locator('[data-role="phase-bar"]');
-  await bar.click();
+  await bar.click({button:'right'});
+  await page.getByRole('menuitem',{name:'屬性',exact:true}).click();
   const initial=await saved(page);
   await page.locator('#editor [data-progress-slider]').press('End');
   await expect(page.locator('#editor [data-task-status]')).toHaveValue('已完成');
@@ -206,4 +207,92 @@ test('a task can be dropped in the blank part of a destination lane or released 
   const moved=await saved(page);
   expect(moved.projects[1].phases.map(task=>task.id)).toEqual(['brief','build-one','build-two']);
   expect(moved.projects[1].phases[0]).toMatchObject(original.projects[0].phases[0]);
+});
+
+test('blocks snap into a shared row without editing tasks, survive reload and separate again',async({page})=>{
+  const initial=structuredClone(model);
+  initial.projects[0].pictureTaskLayout='ordered';
+  Object.assign(initial.projects[0].phases[0],{status:'進行中',progress:41,trackingReports:[{date:'2028-01-12',kind:'update',before:0,progress:41,status:'進行中',label:'brief',note:'review'}]});
+  await mount(page,initial);
+  const before=await saved(page);
+  const brief=stage(page,'brief'), review=stage(page,'review');
+  const from=await point(brief.locator('[data-role="phase-bar"]'));
+  const target=await point(review.locator('[data-role="phase-bar"]'));
+  await page.mouse.move(from.x,from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x,target.y,{steps:6});
+  await expect(page.locator('.picture-order-guide')).toHaveAttribute('data-edge','join');
+  await page.mouse.up();
+  await expect(brief).toHaveAttribute('data-lane','0');
+  await expect(review).toHaveAttribute('data-lane','0');
+  const joined=await saved(page);
+  expect(joined.projects[0].phases).toEqual(before.projects[0].phases);
+  expect(joined.projects[1]).toEqual(before.projects[1]);
+  const exported=await download(page,'svg');
+  expect(exported).not.toMatch(/aria-pressed|aria-haspopup/);
+  const lanes=await page.evaluate(markup=>[...new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('[data-project-id="plan"] [data-phase-id]')].map(item=>item.dataset.lane),exported);
+  expect(lanes).toEqual(['0','0']);
+  expect(JSON.parse(await download(page,'save')).projects[0]).toEqual(joined.projects[0]);
+  await clickAction(page,'undo');
+  expect(await saved(page)).toEqual(before);
+  await clickAction(page,'redo');
+  await page.reload();
+  await clickAction(page,'simple');
+  await expect(review).toHaveAttribute('data-lane','0');
+  await brief.press('Shift+F10');
+  await page.getByRole('menuitem',{name:'移到獨立一列'}).click();
+  await expect(review).toHaveAttribute('data-lane','1');
+  expect((await saved(page)).projects[0].phases).toEqual(before.projects[0].phases);
+});
+
+test('a conflicting row blocks the drop and leaves the document untouched',async({page})=>{
+  const initial=structuredClone(model);
+  initial.projects[0].phases[0].end='2028-02-12';
+  await mount(page,initial);
+  const before=await saved(page);
+  const from=await point(stage(page,'brief').locator('[data-role="phase-bar"]'));
+  const to=await point(stage(page,'review').locator('[data-role="phase-bar"]'));
+  await page.mouse.move(from.x,from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x,to.y,{steps:6});
+  await expect(page.locator('.picture-order-guide')).toHaveAttribute('data-edge','blocked');
+  await page.mouse.up();
+  expect(await saved(page)).toEqual(before);
+});
+
+test('copying a project preserves its row layout with independent task identities',async({page})=>{
+  const initial=structuredClone(model);
+  initial.projects[0].pictureTaskLayout='ordered';
+  initial.projects[0].pictureRows=[['review','brief']];
+  await mount(page,initial);
+  await label(page,'plan').click();
+  await expect(page.locator('#editor')).toBeHidden();
+  const modifier=await page.evaluate(()=>/Mac/.test(navigator.platform)?'Meta':'Control');
+  await page.keyboard.press(modifier+'+c');
+  await page.keyboard.press(modifier+'+v');
+  const projects=(await saved(page)).projects;
+  expect(projects).toHaveLength(4);
+  const copy=projects[1];
+  expect(copy.pictureRows).toEqual([[copy.phases[1].id,copy.phases[0].id]]);
+  expect(copy.phases[0].id).not.toBe('brief');
+  expect(projects[0].pictureRows).toEqual([['review','brief']]);
+  await expect(stage(page,copy.phases[1].id)).toHaveAttribute('data-lane','0');
+});
+
+test('joining a third task preserves the destination row anchor and the intervening row',async({page})=>{
+  const initial=structuredClone(model);
+  const project=initial.projects[0];
+  project.pictureTaskLayout='ordered';
+  project.phases.splice(1,0,task('middle','2028-02-10','2028-02-20'));
+  project.phases.push(task('last','2028-03-01','2028-03-16'));
+  project.pictureRows=[['review','brief']];
+  await mount(page,initial);
+  const middle=stage(page,'middle'), brief=stage(page,'brief'), last=stage(page,'last');
+  await expect(middle).toHaveAttribute('data-lane','0');
+  await expect(brief).toHaveAttribute('data-lane','1');
+  await last.press('Shift+F10');
+  await page.getByRole('menuitem',{name:'併入上一列'}).click();
+  await expect(last).toHaveAttribute('data-lane','1');
+  await expect(middle).toHaveAttribute('data-lane','0');
+  expect((await saved(page)).projects[0].pictureRows).toEqual([['review','brief','last']]);
 });

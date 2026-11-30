@@ -296,7 +296,7 @@ export async function exportInfographicImage(source, format, options={}) {
   const svg = source.cloneNode(true);
   svg.setAttribute('role', 'img');
   for (const control of svg.querySelectorAll('[role="button"][tabindex]')) {
-    for (const name of ['role', 'tabindex', 'aria-label', 'aria-describedby', 'aria-keyshortcuts']) control.removeAttribute(name);
+    for (const name of ['role', 'tabindex', 'aria-label', 'aria-describedby', 'aria-keyshortcuts', 'aria-pressed', 'aria-haspopup']) control.removeAttribute(name);
     const tip = control.querySelector(':scope > title[data-picture-hint]');
     if (tip?.dataset.pictureHint) {
       tip.textContent = tip.dataset.pictureHint;
