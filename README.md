@@ -20,3 +20,5 @@
 Windows x64 可直接執行可攜式 EXE。Apple Silicon Mac 可開啟 DMG 或解壓縮 ZIP 取得 App。發行頁附成品清單與 SHA256。Mac App 使用 ad-hoc 簽章，未經 Apple 公證。
 
 [工作區七個區塊](docs/WORKSPACE-REGIONS.md) · [資料格式](docs/DATA_FORMAT.md) · [本機開發](CONTRIBUTING.md) · [第三方授權](THIRD_PARTY_NOTICES.md)
+
+選取專案、任務、里程碑或狀態標籤後，可用 Ctrl+C、Ctrl+V 複製貼上，Mac 也可用 ⌘C、⌘V。專案會連同子任務複製；要把任務貼到別的專案，先選取目的專案。要複製整份文件，可在文件庫選取文件名稱後複製貼上。文字欄位沿用一般文字編輯。

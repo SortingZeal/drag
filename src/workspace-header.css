@@ -212,3 +212,17 @@
   #app .workspace-header .workspace-tools {padding-inline-start:2px}
   #app .workspace-header .page-tabs {margin-inline-start:0}
 }
+
+.clipboard-feedback:not(:empty) {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: .4rem .8rem;
+  border-radius: .5rem;
+  background: CanvasText;
+  color: Canvas;
+  font: inherit;
+  pointer-events: none;
+}
