@@ -1068,3 +1068,33 @@ test('packaged tracking keeps historical reports when the review period changes'
   await importModel(page, model);
   await verifyTrackingPeriod(page);
 });
+
+test('packaged clipboard copies a project and pastes a task across documents with native shortcuts', {timeout:60000}, async t => {
+  const {page} = await isolated(t);
+  await page.locator('[data-select-p="0"]').click();
+  const before = await draft(page);
+  await page.keyboard.press(modKey+'+c');
+  await page.keyboard.press(modKey+'+v');
+  await expect.poll(async () => (await draft(page)).projects.length).toBe(before.projects.length+1);
+  const clone = (await draft(page)).projects[1];
+  assert.notEqual(clone.id, before.projects[0].id);
+  assert.deepEqual(clone.phases.map(task => task.label), before.projects[0].phases.map(task => task.label));
+  await globalClick(page, 'undo');
+  assert.deepEqual(await draft(page), before);
+
+  await page.locator('[data-select-f="0:0"]').click();
+  await page.keyboard.press(modKey+'+c');
+  await globalClick(page, 'newdocument');
+  await page.locator('#document-name').fill('Clipboard destination');
+  await page.locator('#document-dialog button[type=submit]').click();
+  await expect(page.locator('#document-menu [data-document-id]')).toHaveCount(2);
+  const destination = await draft(page);
+  if (destination.projects.length) await page.locator('[data-select-p="0"]').click();
+  await page.keyboard.press(modKey+'+v');
+  const count = destination.projects[0]?.phases.length || 0;
+  await expect.poll(async () => (await draft(page)).projects[0]?.phases.length).toBe(count+1);
+  const pasted = (await draft(page)).projects[0].phases.at(-1);
+  const original = before.projects[0].phases[0];
+  assert.notEqual(pasted.id, original.id);
+  assert.deepEqual({...pasted, id:original.id}, original);
+});

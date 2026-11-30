@@ -181,6 +181,21 @@ def check_remote_snapshot(repo, tag, revision, repo_info):
         raise ValueError('Remote Actions must be disabled with no workflow runs')
 
 
+def check_history_release(repo, revision, repo_info, baseline, evidence):
+    if repo_info.get('default_branch') != 'main' or api(repo, 'git/ref/heads/main')['object']['sha'] != revision:
+        raise ValueError('Remote main must match the verified release')
+    if evidence.get('baselineTag') != baseline or evidence.get('baselineRepo') != repo:
+        raise ValueError('Upgrade evidence must match the history baseline')
+    previous = remote_tag_commit(repo, baseline)
+    if previous == revision or run('git', 'merge-base', previous, revision) != previous:
+        raise ValueError('Previous stable release must be an ancestor of the candidate')
+    if not repo_info.get('private'):
+        security = repo_info.get('security_and_analysis') or {}
+        if any(security.get(key, {}).get('status') != 'enabled'
+               for key in ('secret_scanning', 'secret_scanning_push_protection')):
+            raise ValueError('Public release requires secret scanning and push protection')
+
+
 def check_remote_assets(release, entries):
     actual = {asset['name']: asset for asset in release['assets']}
     if len(release['assets']) != len(entries) or set(actual) != {entry['name'] for entry in entries}:
@@ -231,12 +246,15 @@ def main():
     parser.add_argument('--upload-draft', action='store_true', help='Upload the verified files to an existing empty private draft')
     parser.add_argument('--verify-draft', action='store_true', help='Recheck the private draft, source, evidence and assets before publication')
     parser.add_argument('--verify-remote', action='store_true', help='Compare an existing Release to local files')
+    parser.add_argument('--history-from', help='Publish on the existing main history from the verified stable tag')
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     if not args.tag.startswith('v') or len(args.tag.split('.')) != 3 or not all(part.isdigit() for part in args.tag[1:].split('.')):
         parser.error('Tag must be vMAJOR.MINOR.PATCH')
     if sum((args.upload_draft, args.verify_draft, args.verify_remote)) > 1:
         parser.error('Choose one remote operation')
+    if args.history_from and (not args.mac_evidence or args.history_from == args.tag):
+        parser.error('History publication requires distinct upgrade baseline and native evidence')
     if (args.upload_draft or args.verify_draft) and not args.mac_evidence:
         parser.error('Draft upload and verification require native Mac evidence')
 
@@ -271,14 +289,17 @@ def main():
         if json.loads(Path('package.json').read_text(encoding='utf-8'))['version'] != args.tag[1:]:
             raise ValueError('Checkout package.json version differs from release tag')
         repo_info = api(args.repo, '')
-        if (args.upload_draft or args.verify_draft) and not repo_info['private']:
+        if (args.upload_draft or args.verify_draft) and not repo_info['private'] and not args.history_from:
             raise ValueError('Refusing draft operations on a public repository')
         release = remote_release(args.repo, args.tag)
         if remote_tag_commit(args.repo, args.tag) != mac['sourceRevision']:
             raise ValueError('Remote tag does not resolve to the packaged source commit')
         if run('git', 'rev-list', '-n', '1', args.tag) != mac['sourceRevision']:
             raise ValueError('Local tag does not resolve to the packaged source commit')
-        check_remote_snapshot(args.repo, args.tag, mac['sourceRevision'], repo_info)
+        if args.history_from:
+            check_history_release(args.repo, mac['sourceRevision'], repo_info, args.history_from, mac_evidence)
+        else:
+            check_remote_snapshot(args.repo, args.tag, mac['sourceRevision'], repo_info)
         if args.upload_draft:
             baseline_repo = args.baseline_repo or args.repo
             latest = api(baseline_repo, 'releases/latest')

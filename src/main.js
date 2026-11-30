@@ -1,3 +1,4 @@
+import { bindObjectClipboard, clipboardObject, pasteIntoRoadmap } from './object-clipboard.js';
 import { renderSimple } from './simple.js';
 import { exportTimeline, exportInfographicImage } from './export.js';
 import { Timeline, ordinal } from './timeline.js';
@@ -1009,6 +1010,77 @@ document.addEventListener('keydown',event=>{
  event.preventDefault();action(command);
 });
 if(window.dragDesktop){window.dragDesktop.onBackupError(message=>alert(t('備份失敗：','Backup failed: ')+message));void window.dragDesktop.configure({rememberSaveDirectory:preferences.rememberSaveDirectory,shortcuts:preferences.shortcuts,language:preferences.language}).catch(error=>alert(error.message));}
+const clipboardFeedback = document.createElement('div');
+clipboardFeedback.className = 'clipboard-feedback';
+clipboardFeedback.setAttribute('role', 'status');
+document.body.append(clipboardFeedback);
+let clipboardFeedbackTimer;
+function notifyClipboard(message) {
+  clearTimeout(clipboardFeedbackTimer);
+  clipboardFeedback.textContent = message;
+  clipboardFeedbackTimer = setTimeout(() => { clipboardFeedback.textContent = ''; }, 2600);
+}
+function clipboardTarget() {
+  if (mode === 'tracking') {
+    const task = locate(review.taskId);
+    if (task) return {project:task.pi, phase:task.fi};
+    const project = model.projects.findIndex(item => item.id === review.projectId);
+    return project < 0 ? null : { project, phase:null };
+  }
+  return explicitOutlineSelection || inspectorPopover?.anchor ? selected : null;
+}
+bindObjectClipboard({
+  available: () => !filesBusy && !quickTour.open && !document.querySelector('dialog[open]'),
+  context() {
+    const target = clipboardTarget();
+    const project = model.projects[target?.project];
+    return [files.activeId, mode, project?.id, project?.phases[target?.phase]?.id, document.activeElement];
+  },
+  notify: notifyClipboard,
+  selection() {
+    if (!documentMenu.hidden) {
+      const id = document.activeElement?.closest('[data-document-id]')?.dataset.documentId;
+      const file = files.records.get(id);
+      return file ? clipboardObject('document', JSON.parse(file.body), file.name) : null;
+    }
+    const target = clipboardTarget();
+    const project = model.projects[target?.project];
+    if (!project) return null;
+    if (target.phase === null) return clipboardObject('project', project);
+    const task = project.phases[target.phase];
+    if (!task) return null;
+    const anchor = mode !== 'tracking' && inspectorPopover?.anchor;
+    const field = anchor?.taskId === task.id ? anchor.field : null;
+    return clipboardObject(['milestone','status'].includes(field) ? field : 'task', task);
+  },
+  paste(object) {
+    if (object.kind === 'document') {
+      hideDocumentMenu();
+      void changeDocument({model:object.data, name:object.name});
+      return;
+    }
+    if (!documentMenu.hidden || (trackingPage && !trackingPage.commitProgress())) return;
+    const target = clipboardTarget();
+    const saved = mutate(() => {
+      selected = pasteIntoRoadmap(model, object, target, uid);
+    }, {refresh:() => {}});
+    if (!saved) { render(true); return; }
+    explicitOutlineSelection = true;
+    const task = model.projects[selected.project]?.phases[selected.phase];
+    if (mode === 'tracking') {
+      review.taskId = task?.id || '';
+      if (review.projectId) review.projectId = model.projects[selected.project].id;
+    } else if (task) collapsedProjects.delete(model.projects[selected.project].id);
+    render(true);
+    if (mode === 'timeline') focusOutlineSelection();
+    if (mode === 'simple') {
+      const field = task ? 'task' : 'project';
+      const id = task?.id || model.projects[selected.project].id;
+      displayInspector(true, {taskId:id, field});
+    }
+    notifyClipboard(t('已貼上物件','Object pasted'));
+  }
+});
 mobileLayout.addEventListener('change',()=>{
  const libraryOpen=!documentMenu.hidden;
  render(true);

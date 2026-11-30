@@ -20,3 +20,5 @@ Files and automatic backups stay in the browser or desktop app where you created
 On Windows x64, launch the portable EXE. On Apple Silicon Macs, open the DMG or extract the ZIP to get the app. The release includes a manifest and SHA256 checksums. The app is ad-hoc signed and has not been notarized by Apple.
 
 [Local development](CONTRIBUTING.md) · [JSON format](docs/DATA_FORMAT.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Use Ctrl+C and Ctrl+V to copy and paste a selected project, task, milestone or status badge. On Mac, ⌘C and ⌘V also work. Copying a project includes its tasks. Select another project to paste a task into it. To duplicate a document, copy its focused entry in the document library and paste. Text fields keep their usual editing shortcuts.
