@@ -1,0 +1,30 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function verifyTrackingPeriod(page) {
+  await page.clock.setFixedTime(new Date(2027, 0, 5, 12));
+  await page.locator('[data-action="tracking"]').click();
+  const period = page.locator('#tracking-period');
+  const row = page.locator('[data-weekly-project="0"][data-weekly-phase="0"]');
+  const progress = page.locator('#weekly-report-progress');
+  await period.selectOption('all');
+  await row.click();
+  await progress.fill('64');
+  await progress.press('Tab');
+  await page.locator('[data-confirm-report]').click();
+  const task = () => page.evaluate(() => JSON.parse(localStorage.getItem('drag.draft')).projects[0].phases[0]);
+  const first = await task();
+  assert.equal(first.progress, 64);
+  assert.equal(first.trackingReports.at(-1).kind, 'confirm');
+  await page.clock.setFixedTime(new Date(2027, 0, 12, 12));
+  await period.selectOption('week');
+  await period.selectOption('all');
+  await row.click();
+  await progress.fill('100');
+  await progress.press('Tab');
+  await period.selectOption('lastWeek');
+  await row.click();
+  assert.match(await row.innerText(), /64%/);
+  assert.equal(await page.locator('#weekly-report-form').count(), 0);
+  assert.match(await page.locator('.report-history').innerText(), /2027-01-05/);
+  assert.equal((await task()).progress, 100);
+};
