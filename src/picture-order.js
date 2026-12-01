@@ -171,7 +171,12 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     // Prefer the bar under the pointer. Empty space can point to a lane as
     // well as to a neighbouring task that shares the source's compact lane.
     let candidate = hit.closest(phase);
-    if (candidate === item) candidate = null;
+    if (candidate === item) {
+      // A shared lane can be pulled apart. Returning to a task on its own
+      // lane simply puts it back where it started.
+      if (stages.every(stage => stage === item || stage.dataset.lane !== item.dataset.lane)) return null;
+      candidate = null;
+    }
     let edge;
     if (!candidate) {
       if (same) {
@@ -206,18 +211,22 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     }
     const box = rectOf(barOf(candidate));
     const differentLane = item.dataset.lane !== candidate.dataset.lane;
-    if (same && differentLane && Math.abs(y-middle(box)) <= box.height * .25) {
-      const lane = Number(candidate.dataset.lane);
-      return {target:indexOf(candidate), edge:svg.canShareRow(source.project, source.phase, lane) ? 'join' : 'blocked',
+    const lane = Number(candidate.dataset.lane);
+    // Keep a captured lane through small reversals, while leaving both edges
+    // available for an intentional before/after drop at every zoom level.
+    const holding = dest?.lane === lane && dest.target.project === source.project;
+    const snapRadius = box.height * .25 + (holding ? Math.min(5, box.height * .14) : 0);
+    if (same && differentLane && Math.abs(y-middle(box)) <= snapRadius) {
+      return {target:indexOf(candidate), lane, edge:svg.canShareRow(source.project, source.phase, lane) ? 'join' : 'blocked',
         members:stages.filter(stage => Number(stage.dataset.lane)===lane).map(stage=>stage.dataset.phaseId),
         bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom}, name:nameOf(candidate)};
     }
-    return {target:indexOf(candidate), edge:edge ?? edgeAt(box, y, dy),
+    return {target:indexOf(candidate), edge:!differentLane && edge ? edge : edgeAt(box, y, dy),
       bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom},
       name:nameOf(candidate), projectName:nameOf(label)};
   }
 
-  let dest = null, autoScroll = 0, lastPoint;
+  let dest = null, autoScroll = 0, lastPoint, grabOffsetX, grabOffsetY;
   function clear() {
     guide.hidden = true;
     sourceOutline.hidden = true;
@@ -245,11 +254,12 @@ export function bindPictureOrder(workspace, svg, api, signal) {
   }
   function mark(item,x,y,dy) {
     lastPoint = {item,x,y,dy};
-    dest = destination(item,x,y,dy);
+    const area = rectOf(workspace), sourceBox = rectOf(barOf(item));
+    const atPickup = Math.hypot(x-sourceBox.left-grabOffsetX, y-sourceBox.top-grabOffsetY) < 5;
+    dest = atPickup ? null : destination(item,x,y,dy);
     guide.hidden = !dest;
     if (!autoScroll) autoScroll = requestAnimationFrame(scroll);
-    const area = rectOf(workspace), sourceBox = rectOf(barOf(item));
-    Object.assign(sourceOutline.style,{left:(sourceBox.left-area.left)+'px',top:(y-area.top-sourceBox.height/2)+'px',
+    Object.assign(sourceOutline.style,{left:(sourceBox.left-area.left)+'px',top:(y-area.top-grabOffsetY)+'px',
       width:sourceBox.width+'px',height:sourceBox.height+'px'});
     if (!dest) return;
     const {bounds,edge,name} = dest;
@@ -260,14 +270,15 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     guide.style.width = Math.max(2,right-left)+'px';
     guide.style.top = ((edge === 'after' ? bounds.bottom : bounds.top)-area.top)+'px';
     guide.style.height = (['inside','join','blocked'].includes(edge) ? bounds.height : 0)+'px';
-    caption.textContent = edge === 'inside' ? t('移入','Move into') + ' ' + name
+    let message = edge === 'inside' ? t('移入','Move into') + ' ' + name
       : (edge === 'before' ? t('移至之前','Move before') : t('移至之後','Move after')) + ' · ' + name;
     if (edge === 'join') {
       sourceOutline.style.top = (middle(bounds) - area.top - sourceBox.height / 2)+'px';
-      caption.textContent = t('吸附到同一列','Snap to this row') + ' · ' + name;
+      message = t('吸附到同一列','Snap to this row') + ' · ' + name;
     }
-    if (edge === 'blocked') caption.textContent = t('此列的日期或標籤會重疊','Dates or labels overlap in this row');
-    if (dest.projectName && indexOf(item).project !== dest.target.project) caption.textContent = dest.projectName + ' › ' + caption.textContent;
+    if (edge === 'blocked') message = t('此列的日期或標籤會重疊','Dates or labels overlap in this row');
+    if (dest.projectName && indexOf(item).project !== dest.target.project) message = dest.projectName + ' › ' + message;
+    if (caption.textContent !== message) caption.textContent = message;
     const captionLeft = Math.max(view.left+4, Math.min(x-caption.offsetWidth/2,view.right-caption.offsetWidth-4));
     caption.style.left = (captionLeft-left)+'px';
     guide.classList.toggle('label-below', bounds.top < view.top + 30);
@@ -275,8 +286,11 @@ export function bindPictureOrder(workspace, svg, api, signal) {
   signal.addEventListener('abort', () => { clear(); guide.remove(); hint.remove(); status.remove(); grip.remove(); sourceOutline.remove(); }, {once:true});
   return {
     choose, mark, clear, hideGrip, showGrip,
-    start(item) {
+    start(item, pointerX, pointerY) {
       const face = barOf(item);
+      const bounds = rectOf(face);
+      grabOffsetX = pointerX - bounds.left;
+      grabOffsetY = pointerY - bounds.top;
       const box = face.getBBox();
       const preview = document.createElementNS(svg.namespaceURI,'svg');
       preview.setAttribute('viewBox',[box.x,box.y,box.width,box.height].join(' '));

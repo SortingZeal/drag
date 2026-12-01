@@ -1098,3 +1098,43 @@ test('packaged clipboard copies a project and pastes a task across documents wit
   assert.notEqual(pasted.id, original.id);
   assert.deepEqual({...pasted, id:original.id}, original);
 });
+
+test('packaged picture tasks snap into one row and expose properties on right-click', {timeout:60000}, async t => {
+  const {page} = await isolated(t);
+  const original = fixture();
+  const project = original.projects[0];
+  project.pictureTaskLayout = 'ordered';
+  original.presentation = {start:'2027-01-01', end:'2027-04-01'};
+  await importModel(page, original);
+  await clickAction(page, 'simple');
+  const [first, second] = project.phases.map(task => page.locator('.picture-canvas [data-phase-id="'+task.id+'"]'));
+  const firstBar = first.locator('[data-role="phase-bar"]');
+  const secondBar = second.locator('[data-role="phase-bar"]');
+  await firstBar.click();
+  await expect(first).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#editor')).toBeHidden();
+  await firstBar.click({button:'right'});
+  await page.getByRole('menuitem',{name:/^(屬性|Properties)$/}).click();
+  await expect(page.locator('#editor [data-field="label"]')).toHaveValue(project.phases[0].label);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#editor')).toBeHidden();
+  await expect(second).toHaveAttribute('data-lane','1');
+
+  const source = await firstBar.boundingBox();
+  const destination = await secondBar.boundingBox();
+  const x = source.x + source.width / 2;
+  await page.mouse.move(x, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, destination.y + destination.height / 2, {steps:8});
+  await expect(page.locator('.picture-order-guide')).toHaveAttribute('data-edge','join');
+  await page.mouse.up();
+  await expect(first).toHaveAttribute('data-lane','0');
+  await expect(second).toHaveAttribute('data-lane','0');
+  const joined = await draft(page);
+  assert.deepEqual(joined.projects[0].phases, project.phases);
+  assert.deepEqual(joined.projects[0].pictureRows, [[project.phases[1].id, project.phases[0].id]]);
+  await globalClick(page,'undo');
+  assert.deepEqual(await draft(page), original);
+  await globalClick(page,'redo');
+  assert.deepEqual(await draft(page), joined);
+});

@@ -57,7 +57,7 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
       if (g.fromGrip || g.part === 'project' || g.part === 'move' && vertical > horizontal) {
         g.part = 'order';
         viewport.dataset.taskGesture = 'order';
-        order.start(g.item);
+        order.start(g.item, g.x, g.y);
       }
     }
     if (!g.moved || g.part === 'status') return;
