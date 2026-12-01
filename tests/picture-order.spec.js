@@ -320,7 +320,7 @@ test('an off-center grab keeps its offset and a snapped row tolerates small poin
   await expect(ghost).toBeVisible();
   expect(Math.abs((await ghost.boundingBox()).y-source.y-7)).toBeLessThan(1.5);
   const center=target.y+target.height/2;
-  await page.mouse.move(x,center,{steps:6});
+  await page.mouse.move(x,Math.ceil(center-target.height*.38),{steps:6});
   await expect(guide).toHaveAttribute('data-edge','join');
   const alignmentError=async()=>{
     const box=await ghost.boundingBox();
@@ -333,6 +333,8 @@ test('an off-center grab keeps its offset and a snapped row tolerates small poin
   await page.mouse.move(x,target.y+target.height*.95);
   await expect(guide).toHaveAttribute('data-edge','after');
   await expect(ghost).not.toHaveClass(/snapped/);
+  const freeTop=target.y+target.height*.95-grab;
+  await expect.poll(async()=>Math.abs((await ghost.boundingBox()).y-freeTop)).toBeLessThan(1.6);
   await page.mouse.move(x,target.y+target.height*.05);
   await expect(guide).toHaveAttribute('data-edge','before');
   await page.mouse.move(x,center);

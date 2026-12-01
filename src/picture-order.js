@@ -229,10 +229,15 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     // available for an intentional before/after drop at every zoom level.
     const holding = dest?.edge === 'join' && dest.lane === lane && dest.target.project === target.project;
     const emptySlot = !hit.closest(phase) && same;
-    const snapRadius = box.height * (holding ? .42 : emptySlot ? .36 : .25);
-    if (differentLane && Math.abs(y-middle(box)) <= snapRadius) {
-      return {target:indexOf(candidate), lane, edge:svg.canShareRow(source.project, source.phase, lane, target.project) ? 'join' : 'blocked',
-        bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
+    const distance = Math.abs(y-middle(box)) / box.height;
+    const captureRadius = emptySlot ? .40 : .33;
+    if (differentLane && distance <= (holding ? .42 : captureRadius)) {
+      const fits = svg.canShareRow(source.project, source.phase, lane, target.project);
+      // An unavailable row still leaves its edges open for ordinary sorting.
+      if (fits || distance <= (emptySlot ? .36 : .25)) {
+        return {target:indexOf(candidate), lane, edge:fits ? 'join' : 'blocked',
+          bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
+      }
     }
     return {target:indexOf(candidate), edge:!differentLane && edge ? edge : edgeAt(box, y, dy),
       bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height},
@@ -283,22 +288,32 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     const previous = dest;
     dest = resolveDrop(lastPoint,sourceBox,view);
     guide.hidden = !dest;
-    sourceOutline.hidden = false;
     const snapped = dest?.edge === 'join';
+    const wasSnapped = previous?.edge === 'join';
+    const entering = snapped && (!wasSnapped || previous.lane !== dest.lane || previous.target.project !== dest.target.project);
+    const leaving = wasSnapped && !snapped;
     const freeTop = y - grabOffsetY;
     const top = snapped ? middle(dest.bounds) - sourceBox.height / 2 : freeTop;
-    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${top-area.top}px,0)`;
-    sourceOutline.classList.toggle('snapped',snapped);
-    // Settle only when entering a new lane. Horizontal movement stays immediate.
-    if (previous?.edge !== dest?.edge || previous?.lane !== dest?.lane ||
-        previous?.target.project !== dest?.target.project) {
+    if (entering || leaving) {
+      // Start at the visible position, even if the user reverses mid-snap.
+      const visibleTop = sourceOutline.hidden ? freeTop : rectOf(sourceOutline).top;
       snapMotion?.cancel();
-      if (snapped && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const offset = Math.max(-10,Math.min(10,freeTop-top));
-        snapMotion = sourceOutline.animate([{translate:`0 ${offset}px`},{translate:'0 0'}],
-          {duration:90,easing:'cubic-bezier(.18,.8,.25,1)'});
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const delta = Math.max(-20,Math.min(20,visibleTop-top));
+        const start = {translate:`0 ${delta}px`};
+        const end = {translate:'0 0'};
+        if (entering) {
+          const contact = {offset:.36, translate:`0 ${-Math.sign(delta)*1.5}px`,
+            boxShadow:'0 0 0 2px var(--studio-accent,#246358)'};
+          snapMotion = sourceOutline.animate([start,contact,end],{duration:100,easing:'ease-out'});
+        } else {
+          snapMotion = sourceOutline.animate([start,end],{duration:65,easing:'ease-out'});
+        }
       }
     }
+    sourceOutline.hidden = false;
+    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${top-area.top}px,0)`;
+    sourceOutline.classList.toggle('snapped',snapped);
     if (!dest) return;
     const {bounds,edge,name} = dest;
     const left = Math.max(bounds.left,view.left + 2), right = Math.min(bounds.right,view.right - 2);
