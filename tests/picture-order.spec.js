@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import example from '../public/roadmap.json' with {type:'json'};
 import { test, expect } from './audit-fixture.js';
 import { clickAction } from './global-actions.js';
 
@@ -21,7 +22,7 @@ async function mount(page, initial=model) {
   }, initial);
   await page.goto('/');
   await clickAction(page,'simple');
-  await expect(stage(page,'brief')).toBeVisible();
+  await expect(stage(page,initial.projects[0].phases[0].id)).toBeVisible();
 }
 async function point(locator, fraction=.5) {
   const r = await locator.boundingBox();
@@ -332,4 +333,70 @@ test('an off-center grab keeps its offset and a snapped row tolerates small poin
   await page.mouse.up();
   await expect(ghost).toBeHidden();
   expect(await saved(page)).toEqual(before);
+});
+
+test('pull a block down and drag it back into the empty slot of its original three-task row',async({page})=>{
+  const initial=structuredClone(model);
+  initial.projects[0].phases.push(task('ship','2028-03-04','2028-03-23'));
+  await mount(page,initial);
+  const before=await saved(page);
+  const brief=stage(page,'brief'),review=stage(page,'review'),ship=stage(page,'ship');
+  const bar=brief.locator('[data-role="phase-bar"]');
+  const start=await point(bar);
+  await drag(page,start,{x:start.x,y:start.y+8});
+  await expect(review).toHaveAttribute('data-lane','0');
+  await expect(ship).toHaveAttribute('data-lane','0');
+  await expect(brief).toHaveAttribute('data-lane','1');
+
+  const from=await point(bar);
+  const slot=await point(review.locator('[data-role="phase-bar"]'),.82);
+  await drag(page,from,{x:from.x,y:slot.y});
+  for(const block of [brief,review,ship]) await expect(block).toHaveAttribute('data-lane','0');
+  const result=await saved(page);
+  for(const original of before.projects[0].phases) {
+    expect(result.projects[0].phases.find(task=>task.id===original.id)).toMatchObject(original);
+  }
+  await clickAction(page,'undo');
+  await expect(brief).toHaveAttribute('data-lane','1');
+  await clickAction(page,'redo');
+  await page.reload();
+  await clickAction(page,'simple');
+  for(const block of [brief,review,ship]) await expect(block).toHaveAttribute('data-lane','0');
+});
+
+test('a block moved down into another project can be dragged straight back into its original row',async({page})=>{
+  await mount(page);
+  const original=await saved(page);
+  const brief=stage(page,'brief');
+  const bar=brief.locator('[data-role="phase-bar"]');
+  await drag(page,await point(bar),await point(label(page,'empty')));
+  const moved=await saved(page);
+  const from=await point(bar);
+  const slot=await point(stage(page,'review').locator('[data-role="phase-bar"]'));
+  await drag(page,from,{x:from.x,y:slot.y});
+  await expect(brief).toHaveAttribute('data-lane','0');
+  await expect(stage(page,'review')).toHaveAttribute('data-lane','0');
+  const after=await saved(page);
+  expect(after.projects[2].phases).toEqual([]);
+  expect(after.projects[0].phases.find(f=>f.id==='brief')).toMatchObject(original.projects[0].phases[0]);
+  await clickAction(page,'undo');
+  expect(await saved(page)).toEqual(moved);
+});
+
+test('the example roadmap accepts a return drag from the end of a separated task bar',async({page})=>{
+  await mount(page,example);
+  const before=await saved(page);
+  const [first,second]=before.projects[0].phases;
+  const block=stage(page,second.id),peer=stage(page,first.id);
+  const bar=block.locator('[data-role="phase-bar"]');
+  await bar.click({button:'right'});
+  await page.getByRole('menuitem',{name:'移到獨立一列'}).click();
+  await expect(block).toHaveAttribute('data-lane','1');
+  const box=await bar.evaluate(node=>node.getBoundingClientRect().toJSON());
+  const grab={x:box.right-3,y:box.y+box.height/2};
+  const slot=await point(peer.locator('[data-role="phase-bar"]'));
+  await drag(page,grab,{x:grab.x,y:slot.y});
+  await expect(block).toHaveAttribute('data-lane','0');
+  await expect(peer).toHaveAttribute('data-lane','0');
+  expect((await saved(page)).projects[0].phases).toEqual(before.projects[0].phases);
 });

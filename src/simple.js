@@ -447,10 +447,10 @@ export function renderSimple(model,options={}){
     if(!phases.length&&!project.phases.length){const empty=translate('尚無階段','No tasks yet');blockText(group,empty,CHART+140,l.height/2,24,'empty-project',[empty],'#63758a');}rowY+=l.height;
   }
   node('rect',{x:LEFT,y:headingY,width:RIGHT-LEFT,height:headerHeight+rowsHeight,rx:10,fill:'none',stroke:GRID,'stroke-width':1.5},content);
-  svg.canShareRow = (project, from, lane) => {
-    const layout = layouts[project];
-    const source = layout.phases.find(entry => entry.fi === from);
-    return source && layout.lanes[lane]?.every(other => fitsPictureRow(source, other)
+  svg.rowMembers = project => layouts[project].lanes.map(lane => lane.map(entry => entry.phase.id));
+  svg.canShareRow = (project, from, lane, destinationProject = project) => {
+    const source = layouts[project].phases.find(entry => entry.fi === from);
+    return source && layouts[destinationProject].lanes[lane]?.every(other => fitsPictureRow(source, other)
       && (source.phase.end < other.phase.start || source.phase.start > other.phase.end));
   };
   svg.xAtDate = (date, inclusive = false) => offsetX + toX(date, inclusive);

@@ -51,10 +51,10 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     const dy = event.clientY - g.y;
     if (!g.moved && Math.max(Math.abs(dx), Math.abs(dy)) >= 5) {
       const horizontal = Math.abs(dx), vertical = Math.abs(dy);
-      if (!g.fromGrip && g.part === 'move' && Math.max(horizontal, vertical) < 12 &&
+      if (!g.fromGrip && g.part !== 'project' && Math.max(horizontal, vertical) < 12 &&
           Math.abs(horizontal - vertical) < 3) return;
       g.moved = true;
-      if (g.fromGrip || g.part === 'project' || g.part === 'move' && vertical > horizontal) {
+      if (g.fromGrip || g.part === 'project' || vertical > horizontal) {
         g.part = 'order';
         viewport.dataset.taskGesture = 'order';
         order.start(g.item, g.x, g.y);

@@ -418,7 +418,7 @@ updateControls();
 }
 function saveFile(name,body,type){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([body],{type}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function exportJson(){saveFile(documentFilename(files.active.name),JSON.stringify(model,null,2),'application/json');}
-function moveOutlineItem(from,to,edge,picture=false){
+function moveOutlineItem(from,to,edge,picture=false,lanes=[]){
  const move=outlineMove(model.projects,from,to,edge);
  const target=model.projects[to.project];
  const source=model.projects[from.project];
@@ -431,7 +431,16 @@ function moveOutlineItem(from,to,edge,picture=false){
  collapsedProjects.delete(model.projects[to.project].id);
  mutate(()=>{
   if(rowMember && (picture || from.project!==to.project))detachPictureTask(source,taskId);
-  if(separate)target.pictureTaskLayout='ordered';
+  if(separate && target.pictureTaskLayout!=='ordered'){
+   const rows=pictureRows(target);
+   const assigned=new Set(rows.flat());
+   for(const lane of lanes){
+    const peers=lane.filter(id=>id!==taskId && !assigned.has(id));
+    if(peers.length>1)rows.push(peers);
+   }
+   if(rows.length)target.pictureRows=rows;
+   target.pictureTaskLayout='ordered';
+  }
   selected=move?move():from;
  },{reveal:true});
 }
@@ -768,12 +777,20 @@ const chartEditing={
  get pictureSelection(){return pictureSelection;},
  onPictureSelect:selectPictureObject,
  showPictureMenu:(id,field,point)=>pictureViewport?.objects.show(id,field,point),
- onPlaceRow:(position,ids)=>{
+ onPlaceRow:(position,ids,target=position)=>{
   selectPictureObject(position,'task');
-  mutate(()=>placePictureTask(model.projects[position.project],pictureSelection.id,ids));
+  const id=pictureSelection.id;
+  mutate(()=>{
+   if(position.project!==target.project){
+    const move=outlineMove(model.projects,position,target,'after');
+    detachPictureTask(model.projects[position.project],id);
+    selected=move();
+   }
+   placePictureTask(model.projects[target.project],id,ids);
+  });
  },
  onEdit:editChartTask,onCommit:commitChartDates,onMilestoneDate:commitChartMilestone,
- onReorder:(from,to,edge)=>moveOutlineItem(from,to,edge,true),
+ onReorder:(from,to,edge,lanes)=>moveOutlineItem(from,to,edge,true,lanes),
  onStep:(from,delta)=>moveMobileItem(from.project,from.phase,delta,true),
  onEditProject:(index,point)=>selectItem(index,null,true,{taskId:model.projects[index].id,field:'project',point}),
 };

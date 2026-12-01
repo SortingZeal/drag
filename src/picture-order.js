@@ -190,6 +190,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
             distance = nextDistance;
           }
         }
+        candidate ??= stages.find(stage => stage !== item && stage.dataset.lane === item.dataset.lane);
         candidate ??= stages[stages.indexOf(item) + direction];
         if (!candidate) return null;
         edge = direction < 0 ? 'before' : 'after';
@@ -210,19 +211,20 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       }
     }
     const box = rectOf(barOf(candidate));
-    const differentLane = item.dataset.lane !== candidate.dataset.lane;
+    const differentLane = !same || item.dataset.lane !== candidate.dataset.lane;
     const lane = Number(candidate.dataset.lane);
     // Keep a captured lane through small reversals, while leaving both edges
     // available for an intentional before/after drop at every zoom level.
-    const holding = dest?.lane === lane && dest.target.project === source.project;
-    const snapRadius = box.height * .25 + (holding ? Math.min(5, box.height * .14) : 0);
-    if (same && differentLane && Math.abs(y-middle(box)) <= snapRadius) {
-      return {target:indexOf(candidate), lane, edge:svg.canShareRow(source.project, source.phase, lane) ? 'join' : 'blocked',
-        members:stages.filter(stage => Number(stage.dataset.lane)===lane).map(stage=>stage.dataset.phaseId),
-        bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom}, name:nameOf(candidate)};
+    const holding = dest?.lane === lane && dest.target.project === target.project;
+    const emptySlot = !hit.closest(phase) && same;
+    const snapRadius = box.height * (emptySlot ? .36 : .25) + (holding ? Math.min(5, box.height * .08) : 0);
+    if (differentLane && Math.abs(y-middle(box)) <= snapRadius) {
+      return {target:indexOf(candidate), lane, edge:svg.canShareRow(source.project, source.phase, lane, target.project) ? 'join' : 'blocked',
+        members:svg.rowMembers(target.project)[lane],
+        bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
     }
     return {target:indexOf(candidate), edge:!differentLane && edge ? edge : edgeAt(box, y, dy),
-      bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom},
+      bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height},
       name:nameOf(candidate), projectName:nameOf(label)};
   }
 
@@ -312,8 +314,12 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       clear();
       if (to) {
         if (to.edge === 'blocked') return;
-        if (to.edge === 'join') api.onPlaceRow(indexOf(item),to.members);
-        else api.onReorder(indexOf(item), to.target, to.edge);
+        const from = indexOf(item);
+        if (to.edge === 'join') api.onPlaceRow(from, to.members, to.target);
+        else {
+          const lanes = from.phase !== null && from.project === to.target.project ? svg.rowMembers(from.project) : [];
+          api.onReorder(from, to.target, to.edge, lanes);
+        }
         finish(item, false);
       }
     },
