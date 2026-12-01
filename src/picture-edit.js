@@ -1,3 +1,4 @@
+import { bindPictureObjects } from './picture-object-menu.js';
 import { isoDay, ordinal } from './timeline.js';
 import { bindPictureOrder } from './picture-order.js';
 import './picture-edit.css';
@@ -17,8 +18,9 @@ function hitPart(target, stage, svg, clientX) {
 }
 
 export function bindPictureTasks(workspace, svg, editing, signal) {
-  const {onEdit, onCommit, onMilestoneDate} = editing;
+  const {onCommit, onMilestoneDate} = editing;
   const order = bindPictureOrder(workspace, svg, editing, signal);
+  const objects = bindPictureObjects(workspace,svg,editing,order,signal);
   const viewport = workspace.querySelector('.picture-viewport');
   const feedback = document.createElement('div');
   feedback.className = 'picture-date-preview';
@@ -47,18 +49,25 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     if (!g || g.pointerId !== event.pointerId) return;
     const dx = event.clientX - g.x;
     const dy = event.clientY - g.y;
-    if (!g.moved && Math.max(Math.abs(dx), Math.abs(dy)) >= 5) {
-      const horizontal = Math.abs(dx), vertical = Math.abs(dy);
-      if (!g.fromGrip && g.part === 'move' && Math.max(horizontal, vertical) < 12 &&
+    const horizontal = Math.abs(dx), vertical = Math.abs(dy);
+    const starting = !g.moved;
+    if (starting) {
+      if (Math.max(horizontal, vertical) < 5) return;
+      if (!g.fromGrip && g.part !== 'project' && Math.max(horizontal, vertical) < 12 &&
           Math.abs(horizontal - vertical) < 3) return;
       g.moved = true;
-      if (g.fromGrip || g.part === 'project' || g.part === 'move' && vertical > horizontal) {
-        g.part = 'order';
-        viewport.dataset.taskGesture = 'order';
-        order.start(g.item);
-      }
     }
-    if (!g.moved || g.part === 'status') return;
+    // A small sideways pickup must not lock the whole drag to the date axis.
+    // Once the body clearly leaves its row, discard the tentative date edit.
+    const leftRow = g.part === 'move' && vertical >= 12 &&
+      (event.clientY < g.barTop - 5 || event.clientY > g.barBottom + 5);
+    if ((starting && (g.fromGrip || g.part === 'project' || vertical > horizontal)) || leftRow) {
+      g.part = 'order';
+      feedback.hidden = true;
+      viewport.dataset.taskGesture = 'order';
+      order.start(g.item, g.x, g.y);
+    }
+    if (g.part === 'status') return;
     if (g.part === 'order') {
       order.mark(g.item,event.clientX,event.clientY,dy);
       event.preventDefault();
@@ -98,7 +107,7 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     const item = gripItem || event.target;
     const stage = item.closest('[data-phase-index]');
     const project = order.project(item);
-    if ((!stage && !project) || gesture || event.shiftKey || event.button !== 0 || !event.isPrimary) return;
+    if ((!stage && !project) || gesture || event.shiftKey || event.ctrlKey || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     edges.hidden = true;
     order.hideGrip();
@@ -116,9 +125,11 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     const date = marker?.dataset.date || stage.dataset.end;
     const grabX = isMarker ? svg.xAtDate(date, !marker?.dataset.date) : (event.clientX - matrix.e) / matrix.a;
     const start = ordinal(stage.dataset.start), end = ordinal(stage.dataset.end);
+    const anchor = isMarker ? marker : stage.querySelector('[data-role="phase-bar"]');
+    const bar = (anchor || stage).getBoundingClientRect();
     gesture = {item:stage, fromGrip:!!gripItem, id: stage.dataset.phaseId, part, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
       start, end, nextStart: start, nextEnd: end, originalDate: ordinal(date), nextDate: ordinal(date),
-      grabX, grabDay: ordinal(svg.dateAtX(grabX)), anchor: isMarker ? marker : stage.querySelector('[data-role="phase-bar"]')};
+      grabX, grabDay: ordinal(svg.dateAtX(grabX)), anchor, barTop:bar.top, barBottom:bar.bottom};
     viewport.dataset.taskGesture = part;
   }, {capture: true, signal});
   viewport.addEventListener('pointermove', event => {
@@ -149,8 +160,11 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
       return;
     }
     stop();
-    if (!g.moved && g.part === 'project') order.editProject(g.item,event);
-    else if (!g.moved) onEdit(g.id, ['milestone','status'].includes(g.part) ? g.part : 'task', event);
+    if (!g.moved) {
+      const field = ['milestone','status','project'].includes(g.part) ? g.part : 'task';
+      if (event.pointerType==='touch') objects.activate(g.item,field,event);
+      else objects.select(g.item,field);
+    }
     else if (g.part === 'milestone' && g.nextDate !== g.originalDate) onMilestoneDate(g.id, isoDay(g.nextDate));
     else if (g.start !== g.nextStart || g.end !== g.nextEnd) onCommit(g.id, isoDay(g.nextStart), isoDay(g.nextEnd));
   }, {signal});
@@ -160,4 +174,5 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
   window.addEventListener('blur', stop, {signal});
   window.addEventListener('keydown', event => { if (gesture && event.key === 'Escape') { event.preventDefault(); stop(); } }, {capture: true, signal});
   signal.addEventListener('abort', () => { stop(); edges.remove(); feedback.remove(); }, {once: true});
+  return objects;
 }

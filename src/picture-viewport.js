@@ -49,7 +49,7 @@ export class PictureViewport {
     this.state.center ??= { x: 0.5, y: 0.5 };
     this.abort = new AbortController();
     const options = { signal: this.abort.signal };
-    if (editing) bindPictureTasks(workspace, svg, editing, this.abort.signal);
+    if (editing) this.objects = bindPictureTasks(workspace, svg, editing, this.abort.signal);
     mountPictureToolDock(workspace, this.tools, this.abort.signal);
     this.viewport.addEventListener('scroll', () => this.remember(), { ...options, passive: true });
     this.viewport.addEventListener('pointerdown', event => this.startPan(event), options);

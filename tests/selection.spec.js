@@ -72,6 +72,11 @@ test('selecting a project in the picture keeps its scroll position and rendered 
   expect(before.y).toBeGreaterThan(0);
   const chart=await page.locator('.picture-canvas > svg').elementHandle();
   await label.click();
+  await expect(label).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#editor')).toBeHidden();
+  expect(await scroll()).toEqual(before);
+  await label.click({button:'right'});
+  await page.getByRole('menuitem',{name:'屬性',exact:true}).click();
   await expect(page.locator('#editor [data-field="name"]')).toHaveValue(seed.projects[6].name);
   expect(await scroll()).toEqual(before);
   expect(await chart.evaluate(svg=>svg.isConnected)).toBe(true);

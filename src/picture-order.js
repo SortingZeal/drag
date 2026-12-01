@@ -96,13 +96,14 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     item.setAttribute('tabindex', item === stop ? '0' : '-1');
     item.setAttribute('aria-label', item.querySelector(':scope > title')?.textContent || nameOf(item));
     item.setAttribute('aria-describedby', hint.id);
-    item.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+    item.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Shift+F10');
+    item.setAttribute('aria-haspopup','menu');
     const title = item.querySelector(':scope > title') || document.createElementNS(svg.namespaceURI,'title');
     title.dataset.pictureHint = title.textContent;
     const instruction = item.matches(phase)
       ? t('上下拖曳排序，左右拖曳調整日期。', 'Drag up or down to reorder, left or right to change dates.')
       : t('上下拖曳專案以排序。', 'Drag this project up or down to reorder.');
-    title.textContent = (title.textContent || nameOf(item)) + '\n' + instruction;
+    title.textContent = (title.textContent || nameOf(item)) + '\n' + instruction + ' ' + t('右鍵查看屬性。','Right-click for properties.');
     if (!title.parentNode) item.prepend(title);
   }
   function choose(item) {
@@ -147,8 +148,20 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     }
   }, {signal});
 
-  function destination(item, x, y, dy) {
-    const view = rectOf(viewport);
+  // A task's screen bounds stay fixed until the canvas moves or changes scale.
+  const barBounds = new Map();
+  let canvasBounds;
+  function refreshBounds() {
+    const box = rectOf(svg);
+    if (!canvasBounds || box.x !== canvasBounds.x || box.y !== canvasBounds.y ||
+        box.width !== canvasBounds.width || box.height !== canvasBounds.height) barBounds.clear();
+    canvasBounds = box;
+  }
+  function boundsOfBar(item) {
+    if (!barBounds.has(item)) barBounds.set(item,rectOf(barOf(item)));
+    return barBounds.get(item);
+  }
+  function destination(item, x, y, dy, view) {
     if (x < view.left || x > view.right || y < view.top || y > view.bottom) return null;
     const hit = document.elementFromPoint(x, y);
     const row = hit?.closest('[data-project-index]');
@@ -170,20 +183,26 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     // Prefer the bar under the pointer. Empty space can point to a lane as
     // well as to a neighbouring task that shares the source's compact lane.
     let candidate = hit.closest(phase);
-    if (candidate === item) candidate = null;
+    if (candidate === item) {
+      // A shared lane can be pulled apart. Returning to a task on its own
+      // lane simply puts it back where it started.
+      if (stages.every(stage => stage === item || stage.dataset.lane !== item.dataset.lane)) return null;
+      candidate = null;
+    }
     let edge;
     if (!candidate) {
       if (same) {
         const direction = Math.sign(dy);
-        let distance = Math.abs(middle(rectOf(barOf(item))) - y);
+        let distance = Math.abs(middle(boundsOfBar(item)) - y);
         for (const stage of stages) {
           if (stage === item) continue;
-          const nextDistance = Math.abs(middle(rectOf(barOf(stage))) - y);
+          const nextDistance = Math.abs(middle(boundsOfBar(stage)) - y);
           if (nextDistance < distance) {
             candidate = stage;
             distance = nextDistance;
           }
         }
+        candidate ??= stages.find(stage => stage !== item && stage.dataset.lane === item.dataset.lane);
         candidate ??= stages[stages.indexOf(item) + direction];
         if (!candidate) return null;
         edge = direction < 0 ? 'before' : 'after';
@@ -192,7 +211,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
         // lane, prefer the bar nearest the pointer along the date axis.
         let bestY = Infinity, bestX = Infinity;
         for (const stage of stages) {
-          const r = rectOf(barOf(stage));
+          const r = boundsOfBar(stage);
           const distanceY = Math.abs(middle(r) - y);
           const distanceX = Math.max(0, r.left - x, x - r.right);
           if (distanceY < bestY || (distanceY === bestY && distanceX < bestX)) {
@@ -203,73 +222,157 @@ export function bindPictureOrder(workspace, svg, api, signal) {
         }
       }
     }
-    const box = rectOf(barOf(candidate));
-    return {target:indexOf(candidate), edge:edge ?? edgeAt(box, y, dy),
-      bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom},
+    const box = boundsOfBar(candidate);
+    const differentLane = !same || item.dataset.lane !== candidate.dataset.lane;
+    const lane = Number(candidate.dataset.lane);
+    // Keep a captured lane through small reversals, while leaving both edges
+    // available for an intentional before/after drop at every zoom level.
+    const holding = dest?.edge === 'join' && dest.lane === lane && dest.target.project === target.project;
+    const emptySlot = !hit.closest(phase) && same;
+    const distance = Math.abs(y-middle(box)) / box.height;
+    const captureRadius = emptySlot ? .40 : .33;
+    if (differentLane && distance <= (holding ? .42 : captureRadius)) {
+      const fits = svg.canShareRow(source.project, source.phase, lane, target.project);
+      // An unavailable row still leaves its edges open for ordinary sorting.
+      if (fits || distance <= (emptySlot ? .36 : .25)) {
+        return {target:indexOf(candidate), lane, edge:fits ? 'join' : 'blocked',
+          bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
+      }
+    }
+    return {target:indexOf(candidate), edge:!differentLane && edge ? edge : edgeAt(box, y, dy),
+      bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height},
       name:nameOf(candidate), projectName:nameOf(label)};
   }
 
-  let dest = null, autoScroll = 0, lastPoint;
+  let dest = null, frame = 0, lastPoint, grabOffsetX, grabOffsetY, snapMotion;
   function clear() {
     guide.hidden = true;
+    snapMotion?.cancel();
+    snapMotion = null;
+    sourceOutline.classList.remove('snapped');
     sourceOutline.hidden = true;
+    sourceOutline.replaceChildren();
     dest = null;
     lastPoint = null;
-    cancelAnimationFrame(autoScroll);
-    autoScroll = 0;
+    barBounds.clear();
+    cancelAnimationFrame(frame);
+    frame = 0;
   }
-  function scroll() {
-    autoScroll = 0;
-    if (!lastPoint) return;
-    const {x, y, item, dy} = lastPoint;
-    const view = rectOf(viewport);
-    if (x < view.left || x > view.right || y < view.top || y > view.bottom) return;
-    const top = rectOf(projects[0]).top, bottom = rectOf(projects.at(-1)).bottom;
+  function scrollAtEdge(x,y,view) {
+    if (x < view.left || x > view.right || y < view.top || y > view.bottom) return false;
     const margin = Math.min(40, view.height / 4);
-    const up = top < view.top ? Math.max(0, margin - (y - view.top)) : 0;
-    const down = bottom > view.bottom ? Math.max(0, margin - (view.bottom - y)) : 0;
+    if (y > view.top + margin && y < view.bottom - margin) return false;
+    const up = rectOf(projects[0]).top < view.top ? Math.max(0, margin - (y - view.top)) : 0;
+    const down = rectOf(projects.at(-1)).bottom > view.bottom ? Math.max(0, margin - (view.bottom - y)) : 0;
     const speed = Math.round(14 * (down - up) / margin);
-    if (!speed) return;
+    if (!speed) return false;
     const before = viewport.scrollTop;
     viewport.scrollTop += speed;
-    if (viewport.scrollTop !== before) mark(item,x,y,dy);
+    return viewport.scrollTop !== before;
+  }
+  function resolveDrop({item,x,y,dy}, sourceBox, view) {
+    const atPickup = Math.hypot(x-sourceBox.left-grabOffsetX, y-sourceBox.top-grabOffsetY) < 5;
+    return atPickup ? null : destination(item,x,y,dy,view);
   }
   function mark(item,x,y,dy) {
     lastPoint = {item,x,y,dy};
-    dest = destination(item,x,y,dy);
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+  function draw() {
+    frame = 0;
+    const {item,x,y} = lastPoint;
+    const view = rectOf(viewport);
+    if (scrollAtEdge(x,y,view)) frame = requestAnimationFrame(draw);
+    refreshBounds();
+    const area = rectOf(workspace), sourceBox = boundsOfBar(item);
+    const previous = dest;
+    dest = resolveDrop(lastPoint,sourceBox,view);
     guide.hidden = !dest;
-    if (!autoScroll) autoScroll = requestAnimationFrame(scroll);
-    const area = rectOf(workspace), sourceBox = rectOf(barOf(item));
-    Object.assign(sourceOutline.style,{left:(sourceBox.left-area.left)+'px',top:(sourceBox.top-area.top)+'px',
-      width:sourceBox.width+'px',height:sourceBox.height+'px'});
+    const snapped = dest?.edge === 'join';
+    const wasSnapped = previous?.edge === 'join';
+    const entering = snapped && (!wasSnapped || previous.lane !== dest.lane || previous.target.project !== dest.target.project);
+    const leaving = wasSnapped && !snapped;
+    const freeTop = y - grabOffsetY;
+    const top = snapped ? middle(dest.bounds) - sourceBox.height / 2 : freeTop;
+    if (entering || leaving) {
+      // Start at the visible position, even if the user reverses mid-snap.
+      const visibleTop = sourceOutline.hidden ? freeTop : rectOf(sourceOutline).top;
+      snapMotion?.cancel();
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const delta = Math.max(-20,Math.min(20,visibleTop-top));
+        const start = {translate:`0 ${delta}px`};
+        const end = {translate:'0 0'};
+        if (entering) {
+          const contact = {offset:.36, translate:`0 ${-Math.sign(delta)*1.5}px`,
+            boxShadow:'0 0 0 2px var(--studio-accent,#246358)'};
+          snapMotion = sourceOutline.animate([start,contact,end],{duration:100,easing:'ease-out'});
+        } else {
+          snapMotion = sourceOutline.animate([start,end],{duration:65,easing:'ease-out'});
+        }
+      }
+    }
+    sourceOutline.hidden = false;
+    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${top-area.top}px,0)`;
+    sourceOutline.classList.toggle('snapped',snapped);
     if (!dest) return;
     const {bounds,edge,name} = dest;
-    const view = rectOf(viewport);
     const left = Math.max(bounds.left,view.left + 2), right = Math.min(bounds.right,view.right - 2);
     guide.dataset.edge = edge;
     guide.style.left = (left-area.left)+'px';
     guide.style.width = Math.max(2,right-left)+'px';
     guide.style.top = ((edge === 'after' ? bounds.bottom : bounds.top)-area.top)+'px';
-    guide.style.height = (edge === 'inside' ? bounds.height : 0)+'px';
-    caption.textContent = edge === 'inside' ? t('移入','Move into') + ' ' + name
+    guide.style.height = (['inside','join','blocked'].includes(edge) ? bounds.height : 0)+'px';
+    let message = edge === 'inside' ? t('移入','Move into') + ' ' + name
       : (edge === 'before' ? t('移至之前','Move before') : t('移至之後','Move after')) + ' · ' + name;
-    if (dest.projectName && indexOf(item).project !== dest.target.project) caption.textContent = dest.projectName + ' › ' + caption.textContent;
-    const captionLeft = Math.max(view.left+4, Math.min(x-caption.offsetWidth/2,view.right-caption.offsetWidth-4));
-    caption.style.left = (captionLeft-left)+'px';
+    if (edge === 'join') {
+      const start = Math.max(left,Math.min(right,sourceBox.left));
+      const end = Math.max(start,Math.min(right,sourceBox.right));
+      guide.style.setProperty('--slot-x',(start-left)+'px');
+      guide.style.setProperty('--slot-width',(end-start)+'px');
+      message = t('吸附到同一列','Snap to this row') + ' · ' + name;
+    }
+    if (edge === 'blocked') message = t('此列的日期或標籤會重疊','Dates or labels overlap in this row');
+    if (dest.projectName && indexOf(item).project !== dest.target.project) message = dest.projectName + ' › ' + message;
+    if (caption.textContent !== message) caption.textContent = message;
     guide.classList.toggle('label-below', bounds.top < view.top + 30);
   }
   signal.addEventListener('abort', () => { clear(); guide.remove(); hint.remove(); status.remove(); grip.remove(); sourceOutline.remove(); }, {once:true});
   return {
     choose, mark, clear, hideGrip, showGrip,
-    start() { sourceOutline.hidden = false; },
+    start(item, pointerX, pointerY) {
+      const face = barOf(item);
+      const bounds = rectOf(face);
+      grabOffsetX = pointerX - bounds.left;
+      grabOffsetY = pointerY - bounds.top;
+      sourceOutline.style.width = bounds.width+'px';
+      sourceOutline.style.height = bounds.height+'px';
+      const box = face.getBBox();
+      const preview = document.createElementNS(svg.namespaceURI,'svg');
+      preview.setAttribute('viewBox',[box.x,box.y,box.width,box.height].join(' '));
+      preview.setAttribute('preserveAspectRatio','none');
+      const copy = item.cloneNode(true);
+      copy.removeAttribute('transform');
+      copy.removeAttribute('tabindex');
+      copy.removeAttribute('role');
+      copy.removeAttribute('aria-pressed');
+      for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+      preview.append(copy);
+      sourceOutline.replaceChildren(preview);
+    },
     grippedItem: target => target === grip ? gripItem : null,
     project: target => target.closest(projectLabel),
-    editProject: (item,event) => api.onEditProject(indexOf(item).project,event),
     commit(item) {
-      const to = dest;
+      refreshBounds();
+      const to = lastPoint && resolveDrop(lastPoint,boundsOfBar(item),rectOf(viewport));
       clear();
       if (to) {
-        api.onReorder(indexOf(item), to.target, to.edge);
+        if (to.edge === 'blocked') return;
+        const from = indexOf(item);
+        if (to.edge === 'join') api.onPlaceRow(from, svg.rowMembers(to.target.project)[to.lane], to.target);
+        else {
+          const lanes = from.phase !== null && from.project === to.target.project ? svg.rowMembers(from.project) : [];
+          api.onReorder(from, to.target, to.edge, lanes);
+        }
         finish(item, false);
       }
     },

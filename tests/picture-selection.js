@@ -14,6 +14,7 @@ export async function openVisiblePictureTask(page) {
     }
     throw new Error('No task bar can be clicked in the current picture viewport');
   });
-  await page.mouse.click(target.x,target.y);
+  await page.mouse.click(target.x,target.y,{button:'right'});
+  await page.getByRole('menuitem',{name:/^(屬性|Properties)$/}).click();
   return target;
 }

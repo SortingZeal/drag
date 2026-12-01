@@ -1,3 +1,4 @@
+import { detachPictureTask, pictureRows, placePictureTask } from './picture-rows.js';
 import { bindObjectClipboard, clipboardObject, pasteIntoRoadmap } from './object-clipboard.js';
 import { renderSimple } from './simple.js';
 import { exportTimeline, exportInfographicImage } from './export.js';
@@ -102,6 +103,7 @@ let paneHeight=storedNumber('drag.paneHeight',68,25,78);
 let inspectorCollapsed=true;
 let inspectorPopover=null;
 let explicitOutlineSelection=false;
+let pictureSelection=null;
 const collapsedProjects=new Set();
 let inspectorWidth=storedNumber('drag.inspectorWidth',300,260,420);
 let globalMenuPinned=false;
@@ -295,7 +297,7 @@ function fileView(){
  return{mode,view,review:trackingState(review),timeline:deep(timelinePosition),pictures:deep(pictureViews),fitContent:timelineFitEnabled,selected:deep(selected),treeTop:app.querySelector('aside')?.scrollTop||0,editorTop:app.querySelector('#editor')?.scrollTop||0,history,redo};
 }
 function loadFileView(id){
- inspectorCollapsed=true;explicitOutlineSelection=false;collapsedProjects.clear();
+ inspectorCollapsed=true;explicitOutlineSelection=false;pictureSelection=null;collapsedProjects.clear();
  const stored=files.active.workspace||{};
  const state=fileStates.get(id)||{...(preferences.startupMode==='last'?{mode:stored.mode,view:stored.view,timeline:stored.timeline,review:stored.review}:{}),...(preferences.rememberPictures?{pictures:stored.pictures}:{}),fitContent:stored.fitContent};
  model=files.model;history=state.history||[];redo=state.redo||[];selected=state.selected||{project:0,phase:0};
@@ -416,16 +418,29 @@ updateControls();
 }
 function saveFile(name,body,type){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([body],{type}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function exportJson(){saveFile(documentFilename(files.active.name),JSON.stringify(model,null,2),'application/json');}
-function moveOutlineItem(from,to,edge,picture=false){
+function moveOutlineItem(from,to,edge,picture=false,lanes=[]){
  const move=outlineMove(model.projects,from,to,edge);
  const target=model.projects[to.project];
+ const source=model.projects[from.project];
+ const taskId=source.phases[from.phase]?.id;
+ const rowMember=taskId && Array.isArray(source.pictureRows) && pictureRows(source).some(row=>row.includes(taskId));
  const separate=picture && from.phase!==null && to.phase!==null &&
-   (from.project!==to.project || from.phase!==to.phase) && target.pictureTaskLayout!=='ordered';
+   (from.project!==to.project || from.phase!==to.phase) && (target.pictureTaskLayout!=='ordered'||rowMember);
  if(!move&&!separate)return;
  explicitOutlineSelection=true;
  collapsedProjects.delete(model.projects[to.project].id);
  mutate(()=>{
-  if(separate)target.pictureTaskLayout='ordered';
+  if(rowMember && (picture || from.project!==to.project))detachPictureTask(source,taskId);
+  if(separate && target.pictureTaskLayout!=='ordered'){
+   const rows=pictureRows(target);
+   const assigned=new Set(rows.flat());
+   for(const lane of lanes){
+    const peers=lane.filter(id=>id!==taskId && !assigned.has(id));
+    if(peers.length>1)rows.push(peers);
+   }
+   if(rows.length)target.pictureRows=rows;
+   target.pictureTaskLayout='ordered';
+  }
   selected=move?move():from;
  },{reveal:true});
 }
@@ -533,6 +548,7 @@ function setWorkspaceMode(nextMode){
  if(gantt)timelinePosition={day:gantt.visibleDay(),top:app.querySelector('.preview').scrollTop};
  const carryOutline=mode==='timeline' && nextMode==='simple' && !inspectorCollapsed && !inspectorPopover?.anchor;
  if(nextMode==='tracking')inspectorCollapsed=true;
+ pictureSelection=null;
  mode=nextMode;render();
  if(carryOutline){
   const project=model.projects[selected.project];
@@ -748,9 +764,33 @@ function commitChartMilestone(id,date) {
  const task=locate(id)?.f;
  if(task && isValidDate(date) && readTaskMilestone(task).date!==date)mutate(()=>setTaskMilestoneDate(task,date));
 }
+function selectPictureObject(position, field) {
+ if(!inspectorCollapsed)closeInspector();
+ explicitOutlineSelection=Boolean(position);
+ if(!position){pictureSelection=null;return;}
+ selected=position;
+ const project=model.projects[position.project];
+ pictureSelection={id:position.phase===null?project.id:project.phases[position.phase].id,field};
+ pictureViewport?.objects.mark(pictureSelection.id);
+}
 const chartEditing={
+ get pictureSelection(){return pictureSelection;},
+ onPictureSelect:selectPictureObject,
+ showPictureMenu:(id,field,point)=>pictureViewport?.objects.show(id,field,point),
+ onPlaceRow:(position,ids,target=position)=>{
+  selectPictureObject(position,'task');
+  const id=pictureSelection.id;
+  mutate(()=>{
+   if(position.project!==target.project){
+    const move=outlineMove(model.projects,position,target,'after');
+    detachPictureTask(model.projects[position.project],id);
+    selected=move();
+   }
+   placePictureTask(model.projects[target.project],id,ids);
+  });
+ },
  onEdit:editChartTask,onCommit:commitChartDates,onMilestoneDate:commitChartMilestone,
- onReorder:(from,to,edge)=>moveOutlineItem(from,to,edge,true),
+ onReorder:(from,to,edge,lanes)=>moveOutlineItem(from,to,edge,true,lanes),
  onStep:(from,delta)=>moveMobileItem(from.project,from.phase,delta,true),
  onEditProject:(index,point)=>selectItem(index,null,true,{taskId:model.projects[index].id,field:'project',point}),
 };
@@ -980,7 +1020,7 @@ if(mode==='tracking'&&['newproject','newphase','delete'].includes(a))return;
 if(a==='newproject'||a==='newphase')inspectorPopover?.clear();
 if(a==='newproject'){if(model.projects.length>=MAX_PROJECTS){alert(getLocale()==='en'?`Projects cannot exceed ${MAX_PROJECTS}`:`專案數量不可超過 ${MAX_PROJECTS} 個`);return;}explicitOutlineSelection=true;inspectorCollapsed=false;mutate(()=>{model.projects.push({id:uid(),name:t('新專案','New project'),icon:preferences.newIcon,color:preferences.newColor,...(preferences.newProjectFont?{fontSize:preferences.newProjectFont}:{}),phases:[],locks:{name:true}});selected={project:model.projects.length-1,phase:null};},{reveal:true});return;}
 if(a==='newphase'){const p=model.projects[selected.project];if(!p)return;explicitOutlineSelection=true;inspectorCollapsed=false;collapsedProjects.delete(p.id);mutate(()=>{const start=fmt(new Date());p.phases.push({id:uid(),label:t('新任務','New task'),start,end:shiftMonths(start,1),...(preferences.newTaskFont?{fontSize:preferences.newTaskFont}:{}),...(preferences.newMilestoneShape!=='inherit'?{milestoneShape:preferences.newMilestoneShape}:{}),locks:{}});selected.phase=p.phases.length-1;},{reveal:true});return;}
-if(a==='delete'){if(!confirm(t('確定刪除選取項目？','Delete the selected item?')))return;mutate(()=>{if(selected.phase===null){model.projects.splice(selected.project,1);selected={project:Math.max(0,selected.project-1),phase:null};}else{model.projects[selected.project].phases.splice(selected.phase,1);selected.phase=null;}});return;}
+if(a==='delete'){if(!confirm(t('確定刪除選取項目？','Delete the selected item?')))return;mutate(()=>{if(selected.phase===null){model.projects.splice(selected.project,1);selected={project:Math.max(0,selected.project-1),phase:null};}else{const project=model.projects[selected.project];detachPictureTask(project,project.phases[selected.phase].id);project.phases.splice(selected.phase,1);selected.phase=null;}});return;}
 if(a==='svg'||a==='png'||a==='gif')return exportImage(a);
 const preview=app.querySelector('.preview');
 if(a==='prev'||a==='next'){gantt?.scrollTo(preview.scrollLeft+(a==='prev'?-1:1)*Math.max(300,preview.clientWidth*.65));updateControls();return;}
@@ -1050,7 +1090,7 @@ bindObjectClipboard({
     const task = project.phases[target.phase];
     if (!task) return null;
     const anchor = mode !== 'tracking' && inspectorPopover?.anchor;
-    const field = anchor?.taskId === task.id ? anchor.field : null;
+    const field = anchor?.taskId === task.id ? anchor.field : mode==='simple' && pictureSelection?.id===task.id ? pictureSelection.field : null;
     return clipboardObject(['milestone','status'].includes(field) ? field : 'task', task);
   },
   paste(object) {
@@ -1075,8 +1115,7 @@ bindObjectClipboard({
     if (mode === 'timeline') focusOutlineSelection();
     if (mode === 'simple') {
       const field = task ? 'task' : 'project';
-      const id = task?.id || model.projects[selected.project].id;
-      displayInspector(true, {taskId:id, field});
+      selectPictureObject(selected,field);
     }
     notifyClipboard(t('已貼上物件','Object pasted'));
   }

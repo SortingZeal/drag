@@ -39,19 +39,28 @@ async function closeEditor(page) {
   await expect(page.locator('#editor')).toBeHidden();
 }
 
+async function propertiesAt(page, x, y) {
+  await page.mouse.click(x,y,{button:'right'});
+  await page.getByRole('menuitem',{name:'屬性',exact:true}).click();
+}
+
 test('a task, its status and its milestone each open the intended picture editing controls', async ({page}) => {
   await mount(page);
   let bar = await point(page, '2026-11-12');
   await page.mouse.click(bar.x, bar.y);
+  await expect(page.locator('#editor')).toBeHidden();
+  await expect(stage(page)).toHaveAttribute('aria-pressed','true');
+  await propertiesAt(page,bar.x,bar.y);
   await expect(page.locator('#editor [data-field="label"]')).toHaveValue('Build');
   await closeEditor(page);
-  await stage(page).locator('[data-edit-field="status"]').click();
+  await stage(page).locator('[data-edit-field="status"]').click({button:'right'});
+  await page.getByRole('menuitem',{name:'屬性',exact:true}).click();
   await expect(page.locator('#editor [data-status-choice][aria-pressed="true"]')).toBeFocused();
   await page.locator('#editor [data-status-choice="3"]').click();
   expect(await saved(page)).toMatchObject({status:'已完成',progress:100});
   await closeEditor(page);
   const note = await stage(page).locator('[data-role="milestone-label"]').evaluate(text => text.getBoundingClientRect().toJSON());
-  await page.mouse.click(note.x + note.width / 2, note.y + note.height / 2);
+  await propertiesAt(page,note.x + note.width / 2, note.y + note.height / 2);
   await expect(page.locator('#editor [data-milestone-anchor="start"]')).toBeFocused();
   await page.locator('#editor [data-milestone-anchor="end"]').click();
   expect((await saved(page)).milestone).toEqual({...phase.milestone, date:phase.end});
@@ -90,7 +99,7 @@ test('picture properties follow the clicked task, stay below the calendar, and c
   await clickAction(page, 'simple');
   const center = await point(page, '2026-11-09');
   const first = {x:Math.round(center.x), y:Math.round(center.y)};
-  await page.mouse.click(first.x, first.y);
+  await propertiesAt(page,first.x, first.y);
   const inspector = page.locator('main[data-inspector-anchor="chart"] .bottom');
   const name = page.locator('#editor [data-field="label"]');
   await expect(inspector).toBeVisible();
@@ -101,7 +110,7 @@ test('picture properties follow the clicked task, stay below the calendar, and c
   await name.fill('Build revised');
   const ship = page.locator('.picture-canvas [data-phase-id="ship"]');
   const bar = await ship.locator('[data-role="phase-bar"]').boundingBox();
-  await page.mouse.click(bar.x + bar.width * .92, bar.y + bar.height / 2);
+  await propertiesAt(page,bar.x + bar.width * .92, bar.y + bar.height / 2);
   await expect(name).toHaveValue('Ship');
   await expect(inspector).toHaveCount(1);
   expect((await saved(page)).label).toBe('Build revised');
@@ -154,6 +163,8 @@ test.describe('touch editing', () => {
     expect(paper.y + paper.height).toBeLessThanOrEqual(view.y + view.height);
     const badge = await stage(page).locator('[data-edit-field="status"]').boundingBox();
     await page.touchscreen.tap(badge.x + badge.width / 2, badge.y + badge.height / 2);
+    await expect(page.locator('#editor')).toBeHidden();
+    await page.getByRole('menuitem',{name:'屬性',exact:true}).tap();
     await expect(page.locator('#editor [data-status-choice="2"]')).toBeFocused();
     await page.locator('#editor [data-status-choice="1"]').tap();
     expect((await saved(page)).status).toBe('進行中');
