@@ -257,6 +257,7 @@ test('a conflicting row blocks the drop and leaves the document untouched',async
   await page.mouse.down();
   await page.mouse.move(from.x,to.y,{steps:6});
   await expect(page.locator('.picture-order-guide')).toHaveAttribute('data-edge','blocked');
+  await expect(page.locator('.picture-order-source')).not.toHaveClass(/snapped/);
   await page.mouse.up();
   expect(await saved(page)).toEqual(before);
 });
@@ -321,10 +322,17 @@ test('an off-center grab keeps its offset and a snapped row tolerates small poin
   const center=target.y+target.height/2;
   await page.mouse.move(x,center,{steps:6});
   await expect(guide).toHaveAttribute('data-edge','join');
-  await page.mouse.move(x,center+target.height*.25+1);
+  const alignmentError=async()=>{
+    const box=await ghost.boundingBox();
+    return Math.abs(box.y+box.height/2-center);
+  };
+  await expect.poll(alignmentError).toBeLessThan(1);
+  await page.mouse.move(x,center+target.height*.39);
   await expect(guide).toHaveAttribute('data-edge','join');
+  await expect.poll(alignmentError).toBeLessThan(1);
   await page.mouse.move(x,target.y+target.height*.95);
   await expect(guide).toHaveAttribute('data-edge','after');
+  await expect(ghost).not.toHaveClass(/snapped/);
   await page.mouse.move(x,target.y+target.height*.05);
   await expect(guide).toHaveAttribute('data-edge','before');
   await page.mouse.move(x,center);
@@ -402,7 +410,7 @@ test('the example roadmap accepts a return drag from the end of a separated task
   expect((await saved(page)).projects[0].phases).toEqual(before.projects[0].phases);
 });
 
-test('a slow diagonal drag can turn from a date preview into a row drop and stays under the pointer',async({page})=>{
+test('a slow diagonal drag tracks the pointer horizontally and settles onto the destination row',async({page})=>{
   const initial=structuredClone(model);
   initial.projects[0].pictureTaskLayout='ordered';
   await mount(page,initial);
@@ -424,7 +432,11 @@ test('a slow diagonal drag can turn from a date preview into a row drop and stay
   await expect(page.locator('.picture-date-preview')).toBeHidden();
   const ghost=await page.locator('.picture-order-source').boundingBox();
   expect(Math.abs(ghost.x-source.x-(x-pickup.x))).toBeLessThan(1.5);
-  expect(Math.abs(ghost.y-source.y-(y-pickup.y))).toBeLessThan(1.5);
+  const preview=page.locator('.picture-order-source');
+  await expect.poll(async()=>{
+    const box=await preview.boundingBox();
+    return Math.abs(box.y+box.height/2-(target.y+target.height/2));
+  }).toBeLessThan(1.5);
   await page.mouse.up();
   await expect(brief).toHaveAttribute('data-lane','0');
   await expect(stage(page,'review')).toHaveAttribute('data-lane','0');

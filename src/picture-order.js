@@ -227,9 +227,9 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     const lane = Number(candidate.dataset.lane);
     // Keep a captured lane through small reversals, while leaving both edges
     // available for an intentional before/after drop at every zoom level.
-    const holding = dest?.lane === lane && dest.target.project === target.project;
+    const holding = dest?.edge === 'join' && dest.lane === lane && dest.target.project === target.project;
     const emptySlot = !hit.closest(phase) && same;
-    const snapRadius = box.height * (emptySlot ? .36 : .25) + (holding ? Math.min(5, box.height * .08) : 0);
+    const snapRadius = box.height * (holding ? .42 : emptySlot ? .36 : .25);
     if (differentLane && Math.abs(y-middle(box)) <= snapRadius) {
       return {target:indexOf(candidate), lane, edge:svg.canShareRow(source.project, source.phase, lane, target.project) ? 'join' : 'blocked',
         bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
@@ -239,9 +239,12 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       name:nameOf(candidate), projectName:nameOf(label)};
   }
 
-  let dest = null, frame = 0, lastPoint, grabOffsetX, grabOffsetY;
+  let dest = null, frame = 0, lastPoint, grabOffsetX, grabOffsetY, snapMotion;
   function clear() {
     guide.hidden = true;
+    snapMotion?.cancel();
+    snapMotion = null;
+    sourceOutline.classList.remove('snapped');
     sourceOutline.hidden = true;
     sourceOutline.replaceChildren();
     dest = null;
@@ -277,10 +280,25 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     if (scrollAtEdge(x,y,view)) frame = requestAnimationFrame(draw);
     refreshBounds();
     const area = rectOf(workspace), sourceBox = boundsOfBar(item);
+    const previous = dest;
     dest = resolveDrop(lastPoint,sourceBox,view);
     guide.hidden = !dest;
     sourceOutline.hidden = false;
-    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${y-area.top-grabOffsetY}px,0)`;
+    const snapped = dest?.edge === 'join';
+    const freeTop = y - grabOffsetY;
+    const top = snapped ? middle(dest.bounds) - sourceBox.height / 2 : freeTop;
+    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${top-area.top}px,0)`;
+    sourceOutline.classList.toggle('snapped',snapped);
+    // Settle only when entering a new lane. Horizontal movement stays immediate.
+    if (previous?.edge !== dest?.edge || previous?.lane !== dest?.lane ||
+        previous?.target.project !== dest?.target.project) {
+      snapMotion?.cancel();
+      if (snapped && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const offset = Math.max(-10,Math.min(10,freeTop-top));
+        snapMotion = sourceOutline.animate([{translate:`0 ${offset}px`},{translate:'0 0'}],
+          {duration:90,easing:'cubic-bezier(.18,.8,.25,1)'});
+      }
+    }
     if (!dest) return;
     const {bounds,edge,name} = dest;
     const left = Math.max(bounds.left,view.left + 2), right = Math.min(bounds.right,view.right - 2);
