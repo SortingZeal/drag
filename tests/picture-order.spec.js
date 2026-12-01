@@ -316,6 +316,7 @@ test('an off-center grab keeps its offset and a snapped row tolerates small poin
   await page.mouse.move(x,y);
   await page.mouse.down();
   await page.mouse.move(x,y+7);
+  await expect(ghost).toBeVisible();
   expect(Math.abs((await ghost.boundingBox()).y-source.y-7)).toBeLessThan(1.5);
   const center=target.y+target.height/2;
   await page.mouse.move(x,center,{steps:6});
@@ -399,4 +400,33 @@ test('the example roadmap accepts a return drag from the end of a separated task
   await expect(block).toHaveAttribute('data-lane','0');
   await expect(peer).toHaveAttribute('data-lane','0');
   expect((await saved(page)).projects[0].phases).toEqual(before.projects[0].phases);
+});
+
+test('a slow diagonal drag can turn from a date preview into a row drop and stays under the pointer',async({page})=>{
+  const initial=structuredClone(model);
+  initial.projects[0].pictureTaskLayout='ordered';
+  await mount(page,initial);
+  const original=await saved(page);
+  const brief=stage(page,'brief');
+  const bar=brief.locator('[data-role="phase-bar"]');
+  await bar.hover();
+  const rect=node=>node.getBoundingClientRect().toJSON();
+  const source=await bar.evaluate(rect);
+  const pickup={x:Math.round(source.x+source.width*.4),y:Math.round(source.y+source.height*.3)};
+  const target=await stage(page,'review').locator('[data-role="phase-bar"]').evaluate(rect);
+  const x=pickup.x+45,y=Math.round(target.y+target.height*.57);
+  await page.mouse.move(pickup.x,pickup.y);
+  await page.mouse.down();
+  await page.mouse.move(pickup.x+9,pickup.y+1,{steps:5});
+  await expect(page.locator('.picture-date-preview')).toBeVisible();
+  await page.mouse.move(x,y,{steps:12});
+  await expect(page.locator('.picture-order-guide')).toHaveAttribute('data-edge','join');
+  await expect(page.locator('.picture-date-preview')).toBeHidden();
+  const ghost=await page.locator('.picture-order-source').boundingBox();
+  expect(Math.abs(ghost.x-source.x-(x-pickup.x))).toBeLessThan(1.5);
+  expect(Math.abs(ghost.y-source.y-(y-pickup.y))).toBeLessThan(1.5);
+  await page.mouse.up();
+  await expect(brief).toHaveAttribute('data-lane','0');
+  await expect(stage(page,'review')).toHaveAttribute('data-lane','0');
+  expect((await saved(page)).projects[0].phases).toEqual(original.projects[0].phases);
 });

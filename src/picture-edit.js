@@ -49,18 +49,25 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     if (!g || g.pointerId !== event.pointerId) return;
     const dx = event.clientX - g.x;
     const dy = event.clientY - g.y;
-    if (!g.moved && Math.max(Math.abs(dx), Math.abs(dy)) >= 5) {
-      const horizontal = Math.abs(dx), vertical = Math.abs(dy);
+    const horizontal = Math.abs(dx), vertical = Math.abs(dy);
+    const starting = !g.moved;
+    if (starting) {
+      if (Math.max(horizontal, vertical) < 5) return;
       if (!g.fromGrip && g.part !== 'project' && Math.max(horizontal, vertical) < 12 &&
           Math.abs(horizontal - vertical) < 3) return;
       g.moved = true;
-      if (g.fromGrip || g.part === 'project' || vertical > horizontal) {
-        g.part = 'order';
-        viewport.dataset.taskGesture = 'order';
-        order.start(g.item, g.x, g.y);
-      }
     }
-    if (!g.moved || g.part === 'status') return;
+    // A small sideways pickup must not lock the whole drag to the date axis.
+    // Once the body clearly leaves its row, discard the tentative date edit.
+    const leftRow = g.part === 'move' && vertical >= 12 &&
+      (event.clientY < g.barTop - 5 || event.clientY > g.barBottom + 5);
+    if ((starting && (g.fromGrip || g.part === 'project' || vertical > horizontal)) || leftRow) {
+      g.part = 'order';
+      feedback.hidden = true;
+      viewport.dataset.taskGesture = 'order';
+      order.start(g.item, g.x, g.y);
+    }
+    if (g.part === 'status') return;
     if (g.part === 'order') {
       order.mark(g.item,event.clientX,event.clientY,dy);
       event.preventDefault();
@@ -118,9 +125,11 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     const date = marker?.dataset.date || stage.dataset.end;
     const grabX = isMarker ? svg.xAtDate(date, !marker?.dataset.date) : (event.clientX - matrix.e) / matrix.a;
     const start = ordinal(stage.dataset.start), end = ordinal(stage.dataset.end);
+    const anchor = isMarker ? marker : stage.querySelector('[data-role="phase-bar"]');
+    const bar = (anchor || stage).getBoundingClientRect();
     gesture = {item:stage, fromGrip:!!gripItem, id: stage.dataset.phaseId, part, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
       start, end, nextStart: start, nextEnd: end, originalDate: ordinal(date), nextDate: ordinal(date),
-      grabX, grabDay: ordinal(svg.dateAtX(grabX)), anchor: isMarker ? marker : stage.querySelector('[data-role="phase-bar"]')};
+      grabX, grabDay: ordinal(svg.dateAtX(grabX)), anchor, barTop:bar.top, barBottom:bar.bottom};
     viewport.dataset.taskGesture = part;
   }, {capture: true, signal});
   viewport.addEventListener('pointermove', event => {

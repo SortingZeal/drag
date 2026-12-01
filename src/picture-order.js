@@ -148,8 +148,20 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     }
   }, {signal});
 
-  function destination(item, x, y, dy) {
-    const view = rectOf(viewport);
+  // A task's screen bounds stay fixed until the canvas moves or changes scale.
+  const barBounds = new Map();
+  let canvasBounds;
+  function refreshBounds() {
+    const box = rectOf(svg);
+    if (!canvasBounds || box.x !== canvasBounds.x || box.y !== canvasBounds.y ||
+        box.width !== canvasBounds.width || box.height !== canvasBounds.height) barBounds.clear();
+    canvasBounds = box;
+  }
+  function boundsOfBar(item) {
+    if (!barBounds.has(item)) barBounds.set(item,rectOf(barOf(item)));
+    return barBounds.get(item);
+  }
+  function destination(item, x, y, dy, view) {
     if (x < view.left || x > view.right || y < view.top || y > view.bottom) return null;
     const hit = document.elementFromPoint(x, y);
     const row = hit?.closest('[data-project-index]');
@@ -181,10 +193,10 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     if (!candidate) {
       if (same) {
         const direction = Math.sign(dy);
-        let distance = Math.abs(middle(rectOf(barOf(item))) - y);
+        let distance = Math.abs(middle(boundsOfBar(item)) - y);
         for (const stage of stages) {
           if (stage === item) continue;
-          const nextDistance = Math.abs(middle(rectOf(barOf(stage))) - y);
+          const nextDistance = Math.abs(middle(boundsOfBar(stage)) - y);
           if (nextDistance < distance) {
             candidate = stage;
             distance = nextDistance;
@@ -199,7 +211,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
         // lane, prefer the bar nearest the pointer along the date axis.
         let bestY = Infinity, bestX = Infinity;
         for (const stage of stages) {
-          const r = rectOf(barOf(stage));
+          const r = boundsOfBar(stage);
           const distanceY = Math.abs(middle(r) - y);
           const distanceX = Math.max(0, r.left - x, x - r.right);
           if (distanceY < bestY || (distanceY === bestY && distanceX < bestX)) {
@@ -210,7 +222,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
         }
       }
     }
-    const box = rectOf(barOf(candidate));
+    const box = boundsOfBar(candidate);
     const differentLane = !same || item.dataset.lane !== candidate.dataset.lane;
     const lane = Number(candidate.dataset.lane);
     // Keep a captured lane through small reversals, while leaving both edges
@@ -220,7 +232,6 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     const snapRadius = box.height * (emptySlot ? .36 : .25) + (holding ? Math.min(5, box.height * .08) : 0);
     if (differentLane && Math.abs(y-middle(box)) <= snapRadius) {
       return {target:indexOf(candidate), lane, edge:svg.canShareRow(source.project, source.phase, lane, target.project) ? 'join' : 'blocked',
-        members:svg.rowMembers(target.project)[lane],
         bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
     }
     return {target:indexOf(candidate), edge:!differentLane && edge ? edge : edgeAt(box, y, dy),
@@ -228,44 +239,50 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       name:nameOf(candidate), projectName:nameOf(label)};
   }
 
-  let dest = null, autoScroll = 0, lastPoint, grabOffsetX, grabOffsetY;
+  let dest = null, frame = 0, lastPoint, grabOffsetX, grabOffsetY;
   function clear() {
     guide.hidden = true;
     sourceOutline.hidden = true;
     sourceOutline.replaceChildren();
     dest = null;
     lastPoint = null;
-    cancelAnimationFrame(autoScroll);
-    autoScroll = 0;
+    barBounds.clear();
+    cancelAnimationFrame(frame);
+    frame = 0;
   }
-  function scroll() {
-    autoScroll = 0;
-    if (!lastPoint) return;
-    const {x, y, item, dy} = lastPoint;
-    const view = rectOf(viewport);
-    if (x < view.left || x > view.right || y < view.top || y > view.bottom) return;
-    const top = rectOf(projects[0]).top, bottom = rectOf(projects.at(-1)).bottom;
+  function scrollAtEdge(x,y,view) {
+    if (x < view.left || x > view.right || y < view.top || y > view.bottom) return false;
     const margin = Math.min(40, view.height / 4);
-    const up = top < view.top ? Math.max(0, margin - (y - view.top)) : 0;
-    const down = bottom > view.bottom ? Math.max(0, margin - (view.bottom - y)) : 0;
+    if (y > view.top + margin && y < view.bottom - margin) return false;
+    const up = rectOf(projects[0]).top < view.top ? Math.max(0, margin - (y - view.top)) : 0;
+    const down = rectOf(projects.at(-1)).bottom > view.bottom ? Math.max(0, margin - (view.bottom - y)) : 0;
     const speed = Math.round(14 * (down - up) / margin);
-    if (!speed) return;
+    if (!speed) return false;
     const before = viewport.scrollTop;
     viewport.scrollTop += speed;
-    if (viewport.scrollTop !== before) mark(item,x,y,dy);
+    return viewport.scrollTop !== before;
+  }
+  function resolveDrop({item,x,y,dy}, sourceBox, view) {
+    const atPickup = Math.hypot(x-sourceBox.left-grabOffsetX, y-sourceBox.top-grabOffsetY) < 5;
+    return atPickup ? null : destination(item,x,y,dy,view);
   }
   function mark(item,x,y,dy) {
     lastPoint = {item,x,y,dy};
-    const area = rectOf(workspace), sourceBox = rectOf(barOf(item));
-    const atPickup = Math.hypot(x-sourceBox.left-grabOffsetX, y-sourceBox.top-grabOffsetY) < 5;
-    dest = atPickup ? null : destination(item,x,y,dy);
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+  function draw() {
+    frame = 0;
+    const {item,x,y} = lastPoint;
+    const view = rectOf(viewport);
+    if (scrollAtEdge(x,y,view)) frame = requestAnimationFrame(draw);
+    refreshBounds();
+    const area = rectOf(workspace), sourceBox = boundsOfBar(item);
+    dest = resolveDrop(lastPoint,sourceBox,view);
     guide.hidden = !dest;
-    if (!autoScroll) autoScroll = requestAnimationFrame(scroll);
-    Object.assign(sourceOutline.style,{left:(sourceBox.left-area.left)+'px',top:(y-area.top-grabOffsetY)+'px',
-      width:sourceBox.width+'px',height:sourceBox.height+'px'});
+    sourceOutline.hidden = false;
+    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${y-area.top-grabOffsetY}px,0)`;
     if (!dest) return;
     const {bounds,edge,name} = dest;
-    const view = rectOf(viewport);
     const left = Math.max(bounds.left,view.left + 2), right = Math.min(bounds.right,view.right - 2);
     guide.dataset.edge = edge;
     guide.style.left = (left-area.left)+'px';
@@ -275,14 +292,15 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     let message = edge === 'inside' ? t('移入','Move into') + ' ' + name
       : (edge === 'before' ? t('移至之前','Move before') : t('移至之後','Move after')) + ' · ' + name;
     if (edge === 'join') {
-      sourceOutline.style.top = (middle(bounds) - area.top - sourceBox.height / 2)+'px';
+      const start = Math.max(left,Math.min(right,sourceBox.left));
+      const end = Math.max(start,Math.min(right,sourceBox.right));
+      guide.style.setProperty('--slot-x',(start-left)+'px');
+      guide.style.setProperty('--slot-width',(end-start)+'px');
       message = t('吸附到同一列','Snap to this row') + ' · ' + name;
     }
     if (edge === 'blocked') message = t('此列的日期或標籤會重疊','Dates or labels overlap in this row');
     if (dest.projectName && indexOf(item).project !== dest.target.project) message = dest.projectName + ' › ' + message;
     if (caption.textContent !== message) caption.textContent = message;
-    const captionLeft = Math.max(view.left+4, Math.min(x-caption.offsetWidth/2,view.right-caption.offsetWidth-4));
-    caption.style.left = (captionLeft-left)+'px';
     guide.classList.toggle('label-below', bounds.top < view.top + 30);
   }
   signal.addEventListener('abort', () => { clear(); guide.remove(); hint.remove(); status.remove(); grip.remove(); sourceOutline.remove(); }, {once:true});
@@ -293,6 +311,8 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       const bounds = rectOf(face);
       grabOffsetX = pointerX - bounds.left;
       grabOffsetY = pointerY - bounds.top;
+      sourceOutline.style.width = bounds.width+'px';
+      sourceOutline.style.height = bounds.height+'px';
       const box = face.getBBox();
       const preview = document.createElementNS(svg.namespaceURI,'svg');
       preview.setAttribute('viewBox',[box.x,box.y,box.width,box.height].join(' '));
@@ -305,17 +325,17 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
       preview.append(copy);
       sourceOutline.replaceChildren(preview);
-      sourceOutline.hidden = false;
     },
     grippedItem: target => target === grip ? gripItem : null,
     project: target => target.closest(projectLabel),
     commit(item) {
-      const to = dest;
+      refreshBounds();
+      const to = lastPoint && resolveDrop(lastPoint,boundsOfBar(item),rectOf(viewport));
       clear();
       if (to) {
         if (to.edge === 'blocked') return;
         const from = indexOf(item);
-        if (to.edge === 'join') api.onPlaceRow(from, to.members, to.target);
+        if (to.edge === 'join') api.onPlaceRow(from, svg.rowMembers(to.target.project)[to.lane], to.target);
         else {
           const lanes = from.phase !== null && from.project === to.target.project ? svg.rowMembers(from.project) : [];
           api.onReorder(from, to.target, to.edge, lanes);
