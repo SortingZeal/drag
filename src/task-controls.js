@@ -119,18 +119,23 @@ export function bindTrackingControls(root, savePreset) {
 
 export function milestoneFields(task, presentation, esc) {
   const { label, date } = readTaskMilestone(task);
+  const followsEnd = task.milestoneDateMode === 'end';
   const shape = !task.locks?.milestoneShape && presentation?.locks?.milestoneShape ? '' : task.milestoneShape || '';
   const options = [
     ['', t('沿用','Default'), ''], ['circle', t('圓點','Circle'), '●'], ['star', t('星形','Star'), '★'],
   ];
   return `<fieldset class="milestone-controls"><legend>${t('里程碑','Milestone')}</legend>
     <label>${t('里程碑名稱','Milestone name')}<input type="text" data-field="milestone" placeholder="${t('例如：驗收','e.g. Sign-off')}" value="${esc(label)}"/></label>
-    <label>${t('里程碑日期','Milestone date')}<input type="date" data-field="milestoneDate" value="${date || ''}"/></label>
+    <label>${t('日期方式','Date mode')}<select data-milestone-mode>
+      <option value="fixed" ${followsEnd ? '' : 'selected'}>${t('固定日期','Fixed date')}</option>
+      <option value="end" ${followsEnd ? 'selected' : ''}>${t('跟隨任務結束日','Follow task end')}</option>
+    </select></label>
+    ${followsEnd ? `<output>${date || t('等候任務結束日','Waiting for a task end date')}</output>` : `<label>${t('里程碑日期','Milestone date')}<input type="date" data-field="milestoneDate" value="${date || ''}"/></label>
     <div class="milestone-shortcuts" role="group" aria-label="${t('設定里程碑日期','Set milestone date')}">
       <button type="button" data-milestone-anchor="start">${t('用開始日','Use start')}</button>
       <button type="button" data-milestone-anchor="end" ${task.open_end ? 'disabled' : ''}>${t('用結束日','Use end')}</button>
       <button type="button" data-milestone-anchor="clear" ${date ? '' : 'disabled'}>${t('清除日期','Clear date')}</button>
-    </div>
+    </div>`}
     <div class="marker-shapes" role="group" aria-label="${t('里程碑形狀','Milestone shape')}">
       ${options.map(([key,name,mark])=>`<button type="button" data-milestone-shape="${key}" aria-pressed="${shape===key}"><span aria-hidden="true">${mark}</span>${name}</button>`).join('')}
     </div>

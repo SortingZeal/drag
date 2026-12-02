@@ -38,7 +38,12 @@ export function bindPictureOrder(workspace, svg, api, signal) {
   guide.setAttribute('aria-hidden', 'true');
   guide.hidden = true;
   const caption = document.createElement('span');
-  guide.append(caption);
+  const shifts = document.createElement('div');
+  shifts.className = 'picture-shift-preview';
+  const warning = document.createElement('small');
+  warning.className = 'picture-deadline-warning';
+  warning.hidden = true;
+  guide.append(shifts,caption,warning);
   const grip = document.createElement('button');
   grip.type = 'button';
   grip.tabIndex = -1;
@@ -257,14 +262,57 @@ export function bindPictureOrder(workspace, svg, api, signal) {
 
   const plans = new Map();
   let dest = null, frame = 0, lastPoint, grabOffsetX, grabOffsetY, snapMotion;
+  let lastPreview;
+  function showShifts(dates, left, right, matrix) {
+    if (lastPreview?.dates === dates && (!dates || (lastPreview.left === left &&
+        lastPreview.right === right && lastPreview.scale === matrix.a && lastPreview.origin === matrix.e))) return;
+    lastPreview = {dates,left,right,scale:matrix?.a,origin:matrix?.e};
+    shifts.replaceChildren();
+    warning.hidden = true;
+    warning.textContent = '';
+    if (!dates) return;
+    // These overlays belong to the viewport, outside the exportable SVG.
+    const border = guide.clientLeft;
+    const at = (date,inclusive) => matrix.e + matrix.a * svg.xAtDate(date,inclusive);
+    const conflicts = [];
+    for (const [index,entry] of dates.entries()) {
+      const {task,start,end,conflict} = entry;
+      const x1 = Math.max(left,at(start)), x2 = Math.min(right,at(end,true));
+      if (index && x2 > x1) {
+        const ghost = document.createElement('div');
+        ghost.className = 'picture-shift-bar';
+        ghost.dataset.taskId = task.id;
+        ghost.textContent = task.label;
+        ghost.style.left = (x1-left-border)+'px';
+        ghost.style.width = (x2-x1)+'px';
+        shifts.append(ghost);
+      }
+      if (!conflict) continue;
+      conflicts.push(entry);
+      const x = at(conflict,true);
+      if (conflict < svg.dataset.start || conflict > svg.dataset.end || x < left || x > right) continue;
+      const line = document.createElement('div');
+      line.className = 'picture-deadline-line';
+      line.style.left = (x-left-border)+'px';
+      shifts.append(line);
+    }
+    if (conflicts.length) {
+      const {task,conflict} = conflicts[0];
+      const count = conflicts.length > 1 ? ' (+'+(conflicts.length-1)+')' : '';
+      warning.textContent = t('將跨過固定里程碑','Would cross fixed milestone')+' · '+task.label+' · '+conflict+count;
+      warning.hidden = false;
+    }
+  }
   function clear() {
     guide.hidden = true;
+    showShifts(null);
     snapMotion?.cancel();
     snapMotion = null;
     sourceOutline.classList.remove('snapped');
     sourceOutline.hidden = true;
     sourceOutline.replaceChildren();
     plans.clear();
+    status.textContent = '';
     dest = null;
     lastPoint = null;
     barBounds.clear();
@@ -332,7 +380,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     sourceOutline.hidden = false;
     sourceOutline.style.transform = `translate3d(${(startX ?? (x-grabOffsetX))-area.left}px,${top-area.top}px,0)`;
     sourceOutline.classList.toggle('snapped',snapped);
-    if (!dest) return;
+    if (!dest) {showShifts(null);return;}
     const {bounds,edge,name} = dest;
     const left = Math.max(bounds.left,view.left + 2), right = Math.min(bounds.right,view.right - 2);
     guide.dataset.edge = edge;
@@ -340,6 +388,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     guide.style.width = Math.max(2,right-left)+'px';
     guide.style.top = ((edge === 'after' ? bounds.bottom : bounds.top)-area.top)+'px';
     guide.style.height = (['inside','join','blocked'].includes(edge) ? bounds.height : 0)+'px';
+    showShifts(dest.dates || null,left,right,matrix);
     let message = edge === 'inside' ? t('移入','Move into') + ' ' + name
       : (edge === 'before' ? t('移至之前','Move before') : t('移至之後','Move after')) + ' · ' + name;
     if (edge === 'join') {
@@ -354,7 +403,10 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     if (edge === 'blocked') message = t('接續後超出可用日期範圍','Sequence exceeds the supported date range');
     if (dest.projectName && indexOf(item).project !== dest.target.project) message = dest.projectName + ' › ' + message;
     if (caption.textContent !== message) caption.textContent = message;
+    const announcement = [message,warning.textContent].filter(Boolean).join(' · ');
+    if (status.textContent !== announcement) status.textContent = announcement;
     guide.classList.toggle('label-below', bounds.top < view.top + 30);
+    guide.classList.toggle('warning-above', bounds.bottom > view.bottom - 32 && bounds.top > view.top + 60);
   }
   signal.addEventListener('abort', () => { clear(); guide.remove(); hint.remove(); status.remove(); grip.remove(); sourceOutline.remove(); }, {once:true});
   return {

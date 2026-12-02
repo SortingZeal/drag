@@ -38,6 +38,7 @@ function milestoneRecord(value) {
 export function readTaskMilestone(task) {
   const marker = task.milestone;
   const label = typeof marker === 'string' ? marker : typeof marker?.label === 'string' ? marker.label : '';
+  if (task.milestoneDateMode === 'end') return {label, date: task.open_end ? null : task.end};
   let date = task.milestoneDate || marker?.date;
   // A cleared date must stay cleared even when a legacy label resembles a date.
   if (task.locks?.milestoneDate && task.milestoneDate === '') date = null;
@@ -47,6 +48,7 @@ export function readTaskMilestone(task) {
 
 export function setTaskMilestoneDate(task, date) {
   if (date && !isValidDate(date)) throw new RangeError('Invalid milestone date');
+  delete task.milestoneDateMode;
   if (milestoneRecord(task.milestone) && !Object.hasOwn(task, 'milestoneDate')) {
     task.milestone.date = date;
   } else {

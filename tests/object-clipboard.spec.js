@@ -117,6 +117,23 @@ test('image milestone and status labels paste independently onto a different tas
   expect(updated.trackingReports.at(-1).progress).toBe(source.progress);
 });
 
+test('pasting an end-linked milestone follows the receiving task',async({page})=>{
+  await page.locator('[data-select-f="0:0"]').click();
+  await page.locator('[data-milestone-mode]').selectOption('end');
+  const source=(await draft(page)).projects[0].phases[0];
+  await page.locator('[data-action="simple"]').click();
+  const stage=page.locator(`.picture-canvas [data-phase-id="${source.id}"]`);
+  await stage.locator('[data-role="milestone-label"] tspan').first().click();
+  const milestone=await copy(page);
+  expect(JSON.parse(milestone.split('\n')[1])).toMatchObject({kind:'milestone',data:{milestoneDateMode:'end'}});
+  await page.locator('[data-action="timeline"]').click();
+  await page.locator('[data-select-f="0:1"]').click();
+  const target=(await draft(page)).projects[0].phases[1];
+  expect(await paste(page,milestone)).toBe(true);
+  await expect(page.locator('[data-milestone-mode]')).toHaveValue('end');
+  await expect(page.locator('.milestone-controls output')).toHaveText(target.open_end?'等候任務結束日':target.end);
+});
+
 test('tracking copies the reviewed task and invalid clipboard input leaves it intact',async ({page})=>{
   await page.locator('[data-action="tracking"]').click();
   await page.locator('#tracking-period').selectOption('all');

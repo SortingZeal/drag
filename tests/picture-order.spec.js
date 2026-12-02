@@ -271,6 +271,7 @@ test('insert after a task across projects, shift just the overlapping successor 
   const project=initial.projects[1];
   project.phases[1].start='2028-01-30';
   project.phases[1].end='2028-02-04';
+  Object.assign(project.phases[1],{milestone:'QA',milestoneDateMode:'end'});
   project.phases.push(task('later','2028-03-01','2028-03-15'));
   project.pictureRows=[project.phases.map(f=>f.id)];
   Object.assign(initial.projects[0].phases[0],{progress:55,status:'進行中',milestoneDate:'2028-01-15'});
@@ -278,7 +279,24 @@ test('insert after a task across projects, shift just the overlapping successor 
   const before=await saved(page);
   const bar=id=>stage(page,id).locator('[data-role="phase-bar"]');
   const from=await point(bar('brief')),to=await point(bar('build-one'));
-  await drag(page,from,to,{cancel:true});
+  await page.mouse.move(from.x,from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x,from.y+6);
+  await page.mouse.move(to.x,to.y,{steps:5});
+  const ghost=page.locator('.picture-shift-bar');
+  await expect(ghost).toHaveCount(1);
+  await expect(ghost).toHaveAttribute('data-task-id','build-two');
+  const expectedX=await stage(page,'build-two').evaluate(el=>{
+    const svg=el.ownerSVGElement,matrix=svg.getScreenCTM();
+    return svg.xAtDate('2028-02-11')*matrix.a+matrix.e;
+  });
+  expect(Math.abs((await ghost.boundingBox()).x-expectedX)).toBeLessThan(2);
+  await expect(page.locator('.picture-deadline-warning')).toContainText('brief · 2028-01-15');
+  await expect(page.locator('.picture-deadline-line')).toHaveCount(1);
+  expect(await saved(page)).toEqual(before);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(ghost).toHaveCount(0);
   expect(await saved(page)).toEqual(before);
   await drag(page,from,to);
   const after=await saved(page);
@@ -286,6 +304,10 @@ test('insert after a task across projects, shift just the overlapping successor 
     ['build-one','2028-01-10','2028-01-25'],['brief','2028-01-26','2028-02-10'],
     ['build-two','2028-02-11','2028-02-16'],['later','2028-03-01','2028-03-15']]);
   expect(after.projects[1].phases[1]).toMatchObject({id:'brief',progress:55,status:'進行中',milestoneDate:'2028-01-15'});
+  await expect(stage(page,'build-two').locator('[data-role="milestone"]')).toHaveAttribute('data-date','2028-02-16');
+  const picture=await download(page,'svg');
+  expect(picture).toContain('data-date="2028-02-16"');
+  expect(picture).not.toMatch(/picture-shift|picture-deadline/);
   await expect(stage(page,'brief')).toHaveAttribute('data-lane','0');
   await clickAction(page,'undo');
   expect(await saved(page)).toEqual(before);

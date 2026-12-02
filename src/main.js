@@ -638,6 +638,16 @@ panel.innerHTML=`<div class="editor-title"><button type="button" class="outline-
 if(f) {
  bindTrackingControls(panel.querySelector('[data-task-tracking]'), changes => mutate(()=>applyTrackingUpdate(f,changes)));
  const restoreFocus = selector => app.querySelector('#editor ' + selector)?.focus({preventScroll:true});
+ const modeSelect=panel.querySelector('[data-milestone-mode]');
+ modeSelect.onchange=()=>{
+  const follow=modeSelect.value==='end';
+  mutate(()=>{
+   const fixedDate=readTaskMilestone(f).date || '';
+   setTaskMilestoneDate(f,follow?'':fixedDate);
+   if(follow)f.milestoneDateMode='end';
+  });
+  restoreFocus('[data-milestone-mode]');
+ };
  for(const button of panel.querySelectorAll('[data-milestone-anchor]'))button.onclick=()=>{
   const anchor=button.dataset.milestoneAnchor;
   const date=anchor==='clear'?'':f[anchor];
@@ -744,7 +754,7 @@ function editChartTask(id, field, point) {
  const panel=app.querySelector('#editor');
  const control=field==='status'
   ? panel.querySelector('[data-status-choice][aria-pressed="true"]') || panel.querySelector('[data-status-choice]')
-  : field==='milestone' ? panel.querySelector('[data-milestone-anchor="start"]') : panel.querySelector('[data-outline-close]');
+  : field==='milestone' ? (panel.querySelector('[data-milestone-anchor="start"]') || panel.querySelector('[data-milestone-mode]')) : panel.querySelector('[data-outline-close]');
  if(!control)return;
  const section=control.closest('details[data-editor-section]');
  if(section)section.open=true;
@@ -793,7 +803,11 @@ const chartEditing={
    if(member!==task && start>=next)break;
    const end=next+ordinal(member.end)-start;
    if(end>ordinal('9999-12-31'))return null;
-   dates.push({task:member,start:isoDay(next),end:isoDay(end)});
+   const newStart=isoDay(next), newEnd=isoDay(end);
+   const fixedDate=member.milestoneDateMode==='end' ? null : readTaskMilestone(member).date;
+   const crossesDate=fixedDate && ((member.end<=fixedDate && newEnd>fixedDate) ||
+    (member.start<=fixedDate && newStart>fixedDate));
+   dates.push({task:member,start:newStart,end:newEnd,conflict:crossesDate ? fixedDate : null});
    next=end+1;
   }
   return dates;
