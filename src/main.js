@@ -2,7 +2,7 @@ import { detachPictureTask, pictureRows, placePictureTask } from './picture-rows
 import { bindObjectClipboard, clipboardObject, pasteIntoRoadmap } from './object-clipboard.js';
 import { renderSimple } from './simple.js';
 import { exportTimeline, exportInfographicImage } from './export.js';
-import { Timeline, ordinal } from './timeline.js';
+import { Timeline, ordinal, isoDay } from './timeline.js';
 import { setCompletionLight } from './progress-appearance.js';
 import { normalizeModel, taskProgress, isValidDate, readDraft, assertTimelineRenderBudget, assertImportFileSize, assertImportModelBudget, MAX_PROJECTS } from './model.js';
 import { pictureAlignmentDate } from './align-start.js';
@@ -777,14 +777,40 @@ const chartEditing={
  get pictureSelection(){return pictureSelection;},
  onPictureSelect:selectPictureObject,
  showPictureMenu:(id,field,point)=>pictureViewport?.objects.show(id,field,point),
- onPlaceRow:(position,ids,target=position)=>{
+ planSequence:(position,target,ids)=>{
+  const task=model.projects[position.project].phases[position.phase];
+  const project=model.projects[target.project], predecessor=project.phases[target.phase];
+  const members=new Set(ids);
+  for(const row of pictureRows(project)){
+   if(row.some(id=>members.has(id)))for(const id of row)members.add(id);
+  }
+  const following=project.phases.filter(other=>other!==task && other!==predecessor && members.has(other.id) && other.start>=predecessor.end)
+   .sort((a,b)=>a.start.localeCompare(b.start));
+  const dates=[];
+  let next=ordinal(predecessor.end)+1;
+  for(const member of [task,...following]){
+   const start=ordinal(member.start);
+   if(member!==task && start>=next)break;
+   const end=next+ordinal(member.end)-start;
+   if(end>ordinal('9999-12-31'))return null;
+   dates.push({task:member,start:isoDay(next),end:isoDay(end)});
+   next=end+1;
+  }
+  return dates;
+ },
+ onPlaceRow:(position,ids,target=position,dates=null)=>{
   selectPictureObject(position,'task');
   const id=pictureSelection.id;
   mutate(()=>{
-   if(position.project!==target.project){
+   if(position.project!==target.project || dates){
     const move=outlineMove(model.projects,position,target,'after');
-    detachPictureTask(model.projects[position.project],id);
-    selected=move();
+    if(position.project!==target.project)detachPictureTask(model.projects[position.project],id);
+    if(move)selected=move();
+   }
+   for(const {task,start,end} of dates || []){
+    task.locks??={};
+    if(task.start!==start){task.start=start;task.locks.start=true;}
+    if(task.end!==end){task.end=end;task.locks.end=true;}
    }
    placePictureTask(model.projects[target.project],id,ids);
   });

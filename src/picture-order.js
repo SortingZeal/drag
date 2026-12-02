@@ -101,7 +101,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     const title = item.querySelector(':scope > title') || document.createElementNS(svg.namespaceURI,'title');
     title.dataset.pictureHint = title.textContent;
     const instruction = item.matches(phase)
-      ? t('上下拖曳排序，左右拖曳調整日期。', 'Drag up or down to reorder, left or right to change dates.')
+      ? t('拖到另一個任務中央即可接續排程；拖到列邊緣可排序。', 'Drop on the middle of a task to schedule after it, or on a row edge to reorder.')
       : t('上下拖曳專案以排序。', 'Drag this project up or down to reorder.');
     title.textContent = (title.textContent || nameOf(item)) + '\n' + instruction + ' ' + t('右鍵查看屬性。','Right-click for properties.');
     if (!title.parentNode) item.prepend(title);
@@ -193,13 +193,16 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     if (!candidate) {
       if (same) {
         const direction = Math.sign(dy);
-        let distance = Math.abs(middle(boundsOfBar(item)) - y);
+        let distance = Math.abs(middle(boundsOfBar(item)) - y), nearestX = Infinity;
         for (const stage of stages) {
           if (stage === item) continue;
-          const nextDistance = Math.abs(middle(boundsOfBar(stage)) - y);
-          if (nextDistance < distance) {
+          const box = boundsOfBar(stage);
+          const nextDistance = Math.abs(middle(box) - y);
+          const gap = Math.max(0,box.left-x,x-box.right);
+          if (nextDistance < distance || (nextDistance === distance && gap < nearestX)) {
             candidate = stage;
             distance = nextDistance;
+            nearestX = gap;
           }
         }
         candidate ??= stages.find(stage => stage !== item && stage.dataset.lane === item.dataset.lane);
@@ -231,19 +234,28 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     const emptySlot = !hit.closest(phase) && same;
     const distance = Math.abs(y-middle(box)) / box.height;
     const captureRadius = emptySlot ? .40 : .33;
-    if (differentLane && distance <= (holding ? .42 : captureRadius)) {
-      const fits = svg.canShareRow(source.project, source.phase, lane, target.project);
-      // An unavailable row still leaves its edges open for ordinary sorting.
-      if (fits || distance <= (emptySlot ? .36 : .25)) {
-        return {target:indexOf(candidate), lane, edge:fits ? 'join' : 'blocked',
-          bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate)};
+    const direct = hit.closest(phase) === candidate;
+    const nearEnd = x >= box.right && x <= box.right + 12;
+    const radius = !differentLane ? (holding ? .24 : .20)
+      : !same && !direct && !nearEnd ? (holding ? .22 : .20)
+      : holding ? .42 : captureRadius;
+    if ((differentLane || direct || nearEnd) && distance <= radius) {
+      const position = indexOf(candidate);
+      const sequence = direct || nearEnd || !svg.canShareRow(source.project, source.phase, lane, target.project);
+      const key = candidate.dataset.phaseId;
+      if (sequence && !plans.has(key)) {
+        plans.set(key, api.planSequence(source, position, svg.rowMembers(target.project)[lane]));
       }
+      const dates = sequence ? plans.get(key) : null;
+      return {target:position, lane, dates, edge:sequence && !dates ? 'blocked' : 'join',
+        bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height}, name:nameOf(candidate), projectName:nameOf(label)};
     }
     return {target:indexOf(candidate), edge:!differentLane && edge ? edge : edgeAt(box, y, dy),
       bounds:{left:labelRight, right:bounds.right, top:box.top, bottom:box.bottom, height:box.height},
       name:nameOf(candidate), projectName:nameOf(label)};
   }
 
+  const plans = new Map();
   let dest = null, frame = 0, lastPoint, grabOffsetX, grabOffsetY, snapMotion;
   function clear() {
     guide.hidden = true;
@@ -252,6 +264,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     sourceOutline.classList.remove('snapped');
     sourceOutline.hidden = true;
     sourceOutline.replaceChildren();
+    plans.clear();
     dest = null;
     lastPoint = null;
     barBounds.clear();
@@ -311,8 +324,13 @@ export function bindPictureOrder(workspace, svg, api, signal) {
         }
       }
     }
+    const matrix = svg.getScreenCTM();
+    const scheduled = dest?.dates?.[0];
+    const startX = scheduled ? matrix.e + svg.xAtDate(scheduled.start) * matrix.a : null;
+    const endX = scheduled ? matrix.e + svg.xAtDate(scheduled.end,true) * matrix.a : null;
+    sourceOutline.style.width = (scheduled ? Math.max(3,endX-startX) : sourceBox.width) + 'px';
     sourceOutline.hidden = false;
-    sourceOutline.style.transform = `translate3d(${x-area.left-grabOffsetX}px,${top-area.top}px,0)`;
+    sourceOutline.style.transform = `translate3d(${(startX ?? (x-grabOffsetX))-area.left}px,${top-area.top}px,0)`;
     sourceOutline.classList.toggle('snapped',snapped);
     if (!dest) return;
     const {bounds,edge,name} = dest;
@@ -325,13 +343,15 @@ export function bindPictureOrder(workspace, svg, api, signal) {
     let message = edge === 'inside' ? t('移入','Move into') + ' ' + name
       : (edge === 'before' ? t('移至之前','Move before') : t('移至之後','Move after')) + ' · ' + name;
     if (edge === 'join') {
-      const start = Math.max(left,Math.min(right,sourceBox.left));
-      const end = Math.max(start,Math.min(right,sourceBox.right));
+      const start = Math.max(left,Math.min(right,startX ?? sourceBox.left));
+      const end = Math.max(start,Math.min(right,endX ?? sourceBox.right));
       guide.style.setProperty('--slot-x',(start-left)+'px');
       guide.style.setProperty('--slot-width',(end-start)+'px');
-      message = t('吸附到同一列','Snap to this row') + ' · ' + name;
+      message = scheduled ? t('接在','Follow') + ' ' + name + ' · ' + scheduled.start + ' → ' + scheduled.end
+        : t('吸附到同一列','Snap to this row') + ' · ' + name;
+      if (dest.dates?.length > 1) message += ' · ' + t('順延','Shift') + ' ' + (dest.dates.length-1) + ' ' + t('項','tasks');
     }
-    if (edge === 'blocked') message = t('此列的日期或標籤會重疊','Dates or labels overlap in this row');
+    if (edge === 'blocked') message = t('接續後超出可用日期範圍','Sequence exceeds the supported date range');
     if (dest.projectName && indexOf(item).project !== dest.target.project) message = dest.projectName + ' › ' + message;
     if (caption.textContent !== message) caption.textContent = message;
     guide.classList.toggle('label-below', bounds.top < view.top + 30);
@@ -339,6 +359,17 @@ export function bindPictureOrder(workspace, svg, api, signal) {
   signal.addEventListener('abort', () => { clear(); guide.remove(); hint.remove(); status.remove(); grip.remove(); sourceOutline.remove(); }, {once:true});
   return {
     choose, mark, clear, hideGrip, showGrip,
+    overTask(item,x,y) {
+      const row = document.elementFromPoint(x,y)?.closest('[data-project-index]');
+      if (!row || !svg.contains(row)) return false;
+      refreshBounds();
+      for (const stage of row.querySelectorAll(phase)) {
+        if (stage === item) continue;
+        const box = boundsOfBar(stage);
+        if (x >= box.left && x <= box.right+12 && Math.abs(y-middle(box)) <= box.height*.20) return true;
+      }
+      return false;
+    },
     start(item, pointerX, pointerY) {
       const face = barOf(item);
       const bounds = rectOf(face);
@@ -368,7 +399,7 @@ export function bindPictureOrder(workspace, svg, api, signal) {
       if (to) {
         if (to.edge === 'blocked') return;
         const from = indexOf(item);
-        if (to.edge === 'join') api.onPlaceRow(from, svg.rowMembers(to.target.project)[to.lane], to.target);
+        if (to.edge === 'join') api.onPlaceRow(from, svg.rowMembers(to.target.project)[to.lane], to.target, to.dates);
         else {
           const lanes = from.phase !== null && from.project === to.target.project ? svg.rowMembers(from.project) : [];
           api.onReorder(from, to.target, to.edge, lanes);

@@ -246,7 +246,7 @@ test('blocks snap into a shared row without editing tasks, survive reload and se
   expect((await saved(page)).projects[0].phases).toEqual(before.projects[0].phases);
 });
 
-test('a conflicting row blocks the drop and leaves the document untouched',async({page})=>{
+test('a conflicting row schedules after the destination without a preliminary date edit',async({page})=>{
   const initial=structuredClone(model);
   initial.projects[0].phases[0].end='2028-02-12';
   await mount(page,initial);
@@ -256,10 +256,61 @@ test('a conflicting row blocks the drop and leaves the document untouched',async
   await page.mouse.move(from.x,from.y);
   await page.mouse.down();
   await page.mouse.move(from.x,to.y,{steps:6});
-  await expect(page.locator('.picture-order-guide')).toHaveAttribute('data-edge','blocked');
-  await expect(page.locator('.picture-order-source')).not.toHaveClass(/snapped/);
+  await expect(page.locator('.picture-order-guide')).toContainText('review · 2028-02-23 → 2028-04-02');
+  await expect(page.locator('.picture-order-source')).toHaveClass(/snapped/);
   await page.mouse.up();
+  await expect(stage(page,'brief')).toHaveAttribute('data-lane','0');
+  expect((await saved(page)).projects[0].phases.map(f=>[f.id,f.start,f.end])).toEqual([
+    ['review','2028-02-02','2028-02-22'],['brief','2028-02-23','2028-04-02']]);
+  await clickAction(page,'undo');
   expect(await saved(page)).toEqual(before);
+});
+
+test('insert after a task across projects, shift just the overlapping successor and undo together',async({page})=>{
+  const initial=structuredClone(model);
+  const project=initial.projects[1];
+  project.phases[1].start='2028-01-30';
+  project.phases[1].end='2028-02-04';
+  project.phases.push(task('later','2028-03-01','2028-03-15'));
+  project.pictureRows=[project.phases.map(f=>f.id)];
+  Object.assign(initial.projects[0].phases[0],{progress:55,status:'進行中',milestoneDate:'2028-01-15'});
+  await mount(page,initial);
+  const before=await saved(page);
+  const bar=id=>stage(page,id).locator('[data-role="phase-bar"]');
+  const from=await point(bar('brief')),to=await point(bar('build-one'));
+  await drag(page,from,to,{cancel:true});
+  expect(await saved(page)).toEqual(before);
+  await drag(page,from,to);
+  const after=await saved(page);
+  expect(after.projects[1].phases.map(f=>[f.id,f.start,f.end])).toEqual([
+    ['build-one','2028-01-10','2028-01-25'],['brief','2028-01-26','2028-02-10'],
+    ['build-two','2028-02-11','2028-02-16'],['later','2028-03-01','2028-03-15']]);
+  expect(after.projects[1].phases[1]).toMatchObject({id:'brief',progress:55,status:'進行中',milestoneDate:'2028-01-15'});
+  await expect(stage(page,'brief')).toHaveAttribute('data-lane','0');
+  await clickAction(page,'undo');
+  expect(await saved(page)).toEqual(before);
+});
+
+for (const offset of [0,7]) test(`a horizontal drop ${offset ? 'just past' : 'on'} a short task in the same row sequences it`,async({page})=>{
+  const initial=structuredClone(model);
+  initial.projects[0].pictureRows=[['brief','review']];
+  for(const f of initial.projects[0].phases) Object.assign(f,{status:'進行中',progress:50});
+  const second=initial.projects[0].phases[1];
+  second.end=second.start;
+  await mount(page,initial);
+  const bar=id=>stage(page,id).locator('[data-role="phase-bar"]');
+  const from=await point(bar('brief')),to=await point(bar('review'));
+  if(offset){const box=await bar('review').boundingBox();to.x=box.x+box.width+offset;}
+  await page.mouse.move(from.x,from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x,to.y,{steps:8});
+  await expect(page.locator('.picture-order-guide')).toContainText(/review.*2028-02-03/);
+  await page.mouse.up();
+  await expect(stage(page,'brief')).toHaveAttribute('data-start','2028-02-03');
+  await expect(stage(page,'review')).toHaveAttribute('data-lane',await stage(page,'brief').getAttribute('data-lane'));
+  await page.reload();
+  await clickAction(page,'simple');
+  await expect(stage(page,'brief')).toHaveAttribute('data-start','2028-02-03');
 });
 
 test('copying a project preserves its row layout with independent task identities',async({page})=>{

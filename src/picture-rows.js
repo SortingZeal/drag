@@ -53,7 +53,9 @@ export function layoutPictureRows(project, phases) {
     if (group && group[0] !== entry) continue;
     const choices = group || project.pictureTaskLayout === 'ordered' ? [] : automatic;
     for (const member of group || [entry]) {
-      let lane = choices.find(index => lanes[index].every(other => fitsPictureRow(member, other)));
+      let lane = choices.find(index => lanes[index].every(other => group
+        ? member.phase.end < other.phase.start || other.phase.end < member.phase.start
+        : fitsPictureRow(member, other)));
       if (lane === undefined) {
         lane = lanes.length;
         lanes.push([]);

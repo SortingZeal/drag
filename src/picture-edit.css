@@ -20,7 +20,7 @@
 .picture-viewport[data-task-gesture="order"],.picture-viewport[data-task-gesture="order"] * {cursor:grabbing}
 .picture-order-guide {position:absolute;z-index:2;pointer-events:none;box-sizing:border-box;border-top:3px solid var(--accent,#185f76)}
 .picture-order-guide[data-edge="inside"] {border:2px solid var(--accent,#185f76);background:color-mix(in srgb,var(--accent,#185f76) 8%,transparent);border-radius:3px}
-.picture-order-guide span {position:absolute;left:4px;bottom:calc(100% + 4px);max-width:min(240px,65vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;background:#143946;color:#fff;padding:3px 7px;font:600 12px/1.35 system-ui}
+.picture-order-guide span {position:absolute;left:4px;bottom:calc(100% + 4px);max-width:min(480px,65vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;background:#143946;color:#fff;padding:3px 7px;font:600 12px/1.35 system-ui}
 .picture-order-guide.label-below span {bottom:auto;top:4px}
 #app .picture-order-grip {
   position:absolute;z-index:2;display:grid;place-items:center;width:22px;height:24px;
