@@ -884,10 +884,19 @@ test('packaged Settings changes interface density while simple milestones visibl
 const settingsOpen=async(page,category)=>{if(!await page.locator('#settings-dialog').isVisible())await globalClick(page,'settings');await page.locator(`[data-settings-category="${category}"]`).click();};
 const settingsClose=page=>page.keyboard.press('Escape');
 
-test('packaged settings show real version/path, native shortcuts and reject unsupported bridge requests', {timeout:60000},async t=>{
- const {instance,page,profile}=await isolated(t);const model=await importModel(page);
- const info=await page.evaluate(()=>window.dragDesktop.info());assert.equal(info.version,version);assert.equal(info.dataPath,profile);assert.equal(info.platform,process.platform);
- await instance.evaluate(({Menu})=>Menu.getApplicationMenu().getMenuItemById('drag-settings').click());await expect(page.locator('#settings-dialog')).toBeVisible();await page.locator('[data-settings-category="about"]').click();await expect(page.locator('#settings-data-path')).toHaveText(profile);await expect(page.locator('[data-settings-action="open-data"]')).toBeVisible();await page.screenshot({path:path.join(evidence,'packaged-settings-about.png'),fullPage:true});
+test('packaged About keeps the data directory private', {timeout:60000}, async t => {
+ const {page,profile}=await isolated(t);
+ const info=await page.evaluate(()=>window.dragDesktop.info());
+ assert.deepEqual(info,{version,platform:process.platform});
+ await settingsOpen(page,'about');
+ await expect(page.locator('.settings-about')).toContainText(version);
+ await expect(page.locator('#settings-dialog')).not.toContainText(profile);
+ await expect(page.locator('[data-settings-action="open-data"]')).toBeVisible();
+});
+
+test('packaged settings handle native shortcuts and reject unsupported bridge requests', {timeout:60000},async t=>{
+ const {instance,page}=await isolated(t);const model=await importModel(page);
+ await instance.evaluate(({Menu})=>Menu.getApplicationMenu().getMenuItemById('drag-settings').click());await expect(page.locator('#settings-dialog')).toBeVisible();await page.locator('[data-settings-category="about"]').click();await expect(page.locator('[data-settings-action="open-data"]')).toBeVisible();await page.screenshot({path:path.join(evidence,'packaged-settings-about.png'),fullPage:true});
  await page.locator('[data-settings-category="editing"]').click();await page.locator('[data-shortcut="save"]').focus();await page.locator('[data-shortcut="save"]').press(modKey+'+o');await expect(page.locator('#settings-error')).toContainText('重複');await page.locator('[data-shortcut="save"]').press(modKey+'+Shift+s');
  await expect(page.locator('[data-shortcut="save"]')).toHaveValue('Mod+Shift+s');await expect.poll(()=>instance.evaluate(({Menu})=>Menu.getApplicationMenu().getMenuItemById('drag-save').accelerator)).toBe('CmdOrCtrl+Shift+s');
  await settingsClose(page);await selectFirstTask(page);const f=page.locator('[data-field="label"]');await f.fill('原生文字復原');await f.press(modKey+'+z');await expect(f).toHaveValue(model.projects[0].phases[0].label);assert.deepEqual(await draft(page),model);

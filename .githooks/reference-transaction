@@ -1,0 +1,13 @@
+#!/bin/sh
+# Check only commits newly introduced by a local branch or detached HEAD update.
+[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    case "$ref" in HEAD|refs/heads/*) ;; *) continue ;; esac
+    case "$new" in ref:*) continue ;; *[!0]*) ;; *) continue ;; esac
+    dates=$(git log --format='%ai %ci' "$new" --not --all) || exit 1
+    [ -z "$dates" ] && continue
+    if ! printf '%s\n' "$dates" | awk '$3 != "+0000" || $6 != "+0000" {exit 1}'; then
+        echo 'Use UTC for both author and committer dates (TZ=UTC git commit or TZ=UTC git merge).' >&2
+        exit 1
+    fi
+done

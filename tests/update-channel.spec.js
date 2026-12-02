@@ -25,11 +25,11 @@ test('desktop About uses the zero-argument bridge and recovers from an open fail
  await page.evaluate(()=>{
   window.updateCalls=[];window.unexpectedWebOpens=[];
   window.open=(...args)=>window.unexpectedWebOpens.push(args);
-  window.dragDesktop={captureShortcuts:async()=>{},info:async()=>({dataPath:'test-profile'}),openUpdates:async(...args)=>{window.updateCalls.push(args);if(window.updateCalls.length===1)throw Error('無法開啟更新頁面');}};
+  window.dragDesktop={captureShortcuts:async()=>{},openUpdates:async(...args)=>{window.updateCalls.push(args);if(window.updateCalls.length===1)throw Error('無法開啟更新頁面');}};
  });
  await about(page,'取得新版');await updateButton(page).click();await expect(page.locator('#settings-error')).toHaveText('無法開啟更新頁面');await expect(updateButton(page)).toBeEnabled();
  await updateButton(page).click();await expect(page.locator('#settings-error')).toBeHidden();await expect(updateButton(page)).toBeEnabled();
  expect(await page.evaluate(()=>window.updateCalls)).toEqual([[],[]]);expect(await page.evaluate(()=>window.unexpectedWebOpens)).toEqual([]);
- await expect(page.locator('#settings-data-path')).toHaveText('test-profile');await expect(page.locator('[data-settings-action="open-data"]')).toBeVisible();
+ await expect(page.locator('.settings-about')).not.toContainText('資料位置');await expect(page.locator('[data-settings-action="open-data"]')).toBeVisible();
  expect(await draft(page)).toBe(original);await page.keyboard.press('Escape');await expect(page.locator('[data-action="undo"]')).toBeDisabled();
 });

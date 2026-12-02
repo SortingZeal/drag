@@ -29,7 +29,7 @@ function installStorage(){
  const trusted=event=>{if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame||event.senderFrame.url!==ORIGIN+'/index.html')throw Error(tr('無法存取本機設定'));};
  const handle=(name,fn)=>ipcMain.handle('drag:'+name,async(event,...args)=>{trusted(event);return fn(...args);});
  handle('shortcut-capture',active=>{if(typeof active!=='boolean')throw Error(tr('快捷鍵擷取設定無效'));window.webContents.setIgnoreMenuShortcuts(active);});
- handle('info',()=>({version:app.getVersion(),dataPath:app.getPath('userData'),platform:process.platform}));
+ handle('info',()=>({version:app.getVersion(),platform:process.platform}));
  const scope=id=>{if(typeof id!=='string'||!/^doc-[0-9a-f-]{36}$/.test(id))throw Error(tr('時間軸檔案識別碼無效'));return id;};
  const legacy=value=>{if(typeof value!=='boolean')throw Error(tr('備份範圍無效'));return value;};
  handle('backups:list',(id,old)=>backupStore.list(scope(id),legacy(old)));handle('backups:read',(id,documentId,old)=>backupStore.read(id,scope(documentId),legacy(old)));
