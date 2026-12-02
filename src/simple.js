@@ -154,6 +154,29 @@ function clearsBar(position, item, bar) {
   return bar.progress !== 100 || anchor - 12 >= bar.x + CHECK_GUTTER;
 }
 
+// Keep deliberately joined bars on the same baseline, even when short tasks
+// need more room for their captions or badges than their duration provides.
+function stackRowAnnotations(bars) {
+  const bands = [];
+  function place(left, right, height) {
+    let band = bands.find(b => b.ranges.every(r => right + 4 <= r.left || r.right + 4 <= left));
+    if (!band) { band = {height:0, ranges:[]}; bands.push(band); }
+    band.ranges.push({left,right});
+    band.height = Math.max(band.height,height);
+    return band;
+  }
+  for (const bar of bars) {
+    if (bar.badge) bar.badgeBand = place(bar.badge.x,bar.badge.x+bar.badge.width,bar.badge.height);
+    if (bar.outsideLabel) {
+      bar.labelX = clamp(bar.x+bar.barWidth/2,CHART+bar.labelWidth/2,RIGHT-bar.labelWidth/2);
+      bar.labelBand = place(bar.labelX-bar.labelWidth/2,bar.labelX+bar.labelWidth/2,bar.fontSize*1.15*bar.lines.length);
+    }
+  }
+  let offset = 0;
+  for (const band of bands) {band.top = offset; offset += band.height + 5;}
+  return offset;
+}
+
 function layoutMilestones(items, bars, barY, barHeight, badgeHeight) {
   const besideBars = [], besideBadges = [], bands = [];
   for (const {badge} of bars) {
@@ -346,9 +369,11 @@ export function renderSimple(model,options={}){
       const bars = items.filter(item => item.barVisible);
       const badgeHeight = Math.max(0, ...items.map(item => item.badge?.height ?? 0));
       const barHeight = bars.length ? Math.max(58, ...bars.map(item => item.lines.length * item.fontSize * 1.15 + 22)) : 0;
-      const barY = lanesHeight + (badgeHeight ? badgeHeight + 6 : 0);
-      lanesHeight = layoutMilestones(items, bars, barY, barHeight, badgeHeight) + 10;
-      return {barY, barHeight};
+      const crowded = bars.some((bar,index) => bars.slice(0,index).some(other => !fitsPictureRow(bar,other)));
+      const annotationTop = lanesHeight;
+      const barY = lanesHeight + (crowded ? stackRowAnnotations(bars) : badgeHeight ? badgeHeight + 6 : 0);
+      lanesHeight = layoutMilestones(items, bars, barY, barHeight, crowded ? 0 : badgeHeight) + 10;
+      return {barY, barHeight, annotationTop};
     });
     const leftHeight = projectLines.length * projectFont * 1.15 + statusLines.length * 18.4 + 24;
     return {project,pi,fill,projectFont,projectName,projectLines,status,statusLines,phases,lanes,laneOffsets,lanesHeight,
@@ -408,7 +433,7 @@ export function renderSimple(model,options={}){
     const leaders = node('g', {'aria-hidden': 'true', 'pointer-events': 'none'}, group);
     for (const t of phases) {
       const f = t.phase;
-      const {barY, barHeight} = l.laneOffsets[t.lane];
+      const {barY, barHeight, annotationTop} = l.laneOffsets[t.lane];
       const y = top + barY, cy = y + barHeight / 2;
       const stage = node('g', {'data-phase-id': f.id ?? `project-${pi}-phase-${t.fi}`,
         'data-phase-index':t.fi, 'data-start':f.start, 'data-end':f.end, 'data-range-state':t.outside, 'data-lane':t.lane}, group);
@@ -422,10 +447,10 @@ export function renderSimple(model,options={}){
         node('path',{d, x:t.x, y, width:t.barWidth, height:barHeight, fill:`url(#simple-fill-${pi})`,
           opacity, stroke:'#fff', 'stroke-width':1.5,'data-role':'phase-bar'},stage);
         if(t.progress!==null)drawProgress(stage,defs,t,y,barHeight,fill,pi,offsetX,rowY);
-        if(t.badge)drawStatus(stage,t.badge,y-6);
+        if(t.badge)drawStatus(stage,t.badge,t.badgeBand ? top+annotationTop+t.badgeBand.top+t.badge.height : y-6);
         if(t.arrow)node('path',{d:`M ${t.x+t.barWidth-t.tip} ${y} L ${t.x+t.barWidth} ${cy} L ${t.x+t.barWidth-t.tip} ${y+barHeight}`,fill:'none',stroke:fill,'stroke-width':2,'data-role':'open-end'},stage);
         const textFill = t.outsideLabel || t.progress !== null || f.light || luminance(fill) > .4 ? INK : '#fff';
-        const labelNode = blockText(stage, t.caption, t.labelX, cy, t.fontSize, 'phase-label', t.lines, textFill);
+        const labelNode = blockText(stage, t.caption, t.labelX, t.labelBand ? top+annotationTop+t.labelBand.top+t.labelBand.height/2 : cy, t.fontSize, 'phase-label', t.lines, textFill);
         if (t.progress !== null && !t.outsideLabel) {
           labelNode.setAttribute('paint-order', 'stroke');
           labelNode.setAttribute('stroke', '#fff');

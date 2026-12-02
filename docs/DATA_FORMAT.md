@@ -10,7 +10,7 @@
 
 任務可在 `progressNote` 保存文字備註。快速回報會將同次修改一起存入文件，一次復原即可撤回。每期回報保存在任務的 `trackingReports`。追蹤頁依選定期間顯示回報紀錄，換期時沿用任務累計進度。
 
-日期使用 `YYYY-MM-DD`，包含結束當日；開始不得晚於結束。`milestone` 可保存里程碑文字，`milestoneDate` 只接受完整日期。`light` 控制淡色，`open_end` 表示結束未定。
+日期使用 `YYYY-MM-DD`，包含結束當日；開始不得晚於結束。`milestone` 可保存里程碑文字，`milestoneDate` 只接受完整日期。省略 `milestoneDateMode` 或指定 `fixed` 表示固定日期；`end` 表示由任務結束日決定里程碑日期，結束未定時顯示待定。`light` 控制淡色，`open_end` 表示結束未定。
 
 `locks` 記錄手動欄位選擇。專案與任務可保存 `fontSize`，圖片共用設定在 `presentation`；未指定字級時自動排版。`presentation.title` 是圖片標題，未設定時沿用檔案 `title`。`presentation.alignMode` 可為 `off`、`today` 或 `date`，指定日期保存在 `alignDate`；切齊只在圖片渲染時建立暫存位置，原始任務與里程碑日期不變。`presentation.dateLineMode` 可為 `off`、`today` 或 `custom`，自訂日期保存在 `dateLineDate`，與切齊獨立。讀寫 JSON 會保留未知欄位，不因切換圖面修改原資料。
 

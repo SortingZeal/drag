@@ -3,7 +3,7 @@ import { applyTrackingUpdate } from './task-properties.js';
 import { t } from './i18n.js';
 
 const prefix = 'drag-roadmap/clipboard-v1\n';
-const milestoneKeys = ['milestone', 'milestoneDate', 'milestoneShape'];
+const milestoneKeys = ['milestone', 'milestoneDate', 'milestoneDateMode', 'milestoneShape'];
 const invalid = () => new Error(t('剪貼簿物件格式無效', 'Invalid clipboard object'));
 
 export function clipboardObject(kind, item, name) {

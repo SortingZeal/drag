@@ -109,6 +109,7 @@ export function normalizeModel(value) {
         throw new Error(t(`${phasePath}必須包含有效的起訖日期（YYYY-MM-DD）`,`${phasePath} must have valid start and end dates (YYYY-MM-DD).`));
       }
       if (phase.start > phase.end) throw new Error(t(`${phasePath}的開始日期不得晚於結束日期`,`${phasePath} starts after it ends.`));
+      if (phase.milestoneDateMode != null && !['fixed','end'].includes(phase.milestoneDateMode)) throw new Error(t('里程碑日期方式無效','Invalid milestone date mode'));
       if (phase.milestoneDate != null && phase.milestoneDate !== '' && !isValidDate(phase.milestoneDate)) throw new Error(t(`${phasePath}的里程碑日期必須是有效日期或留白`,`${phasePath} must have a valid milestone date or a blank value.`));
       if (phase.trackingReports != null && (!Array.isArray(phase.trackingReports) || phase.trackingReports.some(report =>
         !isRecord(report) || !isValidDate(report.date) || !['update', 'confirm'].includes(report.kind) ||

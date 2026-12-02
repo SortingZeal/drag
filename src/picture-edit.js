@@ -61,7 +61,15 @@ export function bindPictureTasks(workspace, svg, editing, signal) {
     // Once the body clearly leaves its row, discard the tentative date edit.
     const leftRow = g.part === 'move' && vertical >= 12 &&
       (event.clientY < g.barTop - 5 || event.clientY > g.barBottom + 5);
-    if ((starting && (g.fromGrip || g.part === 'project' || vertical > horizontal)) || leftRow) {
+    const overTask = (g.part === 'move' || g.horizontalSnap) && order.overTask(g.item,event.clientX,event.clientY);
+    if (g.horizontalSnap && !overTask) {
+      order.clear();
+      g.horizontalSnap = false;
+      g.part = 'move';
+      viewport.dataset.taskGesture = 'move';
+    }
+    if ((starting && (g.fromGrip || g.part === 'project' || vertical > horizontal)) || leftRow || (g.part === 'move' && overTask)) {
+      g.horizontalSnap = !leftRow && !g.fromGrip && g.part === 'move' && vertical <= horizontal && Boolean(overTask);
       g.part = 'order';
       feedback.hidden = true;
       viewport.dataset.taskGesture = 'order';

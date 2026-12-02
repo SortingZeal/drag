@@ -1138,3 +1138,34 @@ test('packaged picture tasks snap into one row and expose properties on right-cl
   await globalClick(page,'redo');
   assert.deepEqual(await draft(page), joined);
 });
+
+test('packaged picture sequencing previews downstream shifts and respects milestone date modes', {timeout:60000}, async t => {
+  const {page} = await isolated(t);
+  const model = fixture();
+  model.presentation = {start:'2027-01-01',end:'2027-04-01'};
+  const [predecessor, successor] = model.projects[0].phases;
+  const task = model.projects[1].phases[0];
+  Object.assign(task,{start:'2027-01-11',end:'2027-01-24',milestoneDate:'2027-01-18'});
+  Object.assign(successor,{milestone:'QA',milestoneDateMode:'end',open_end:false});
+  model.projects[0].pictureRows = [[predecessor.id,successor.id]];
+  await importModel(page,model);
+  await clickAction(page,'simple');
+  const stage = id => page.locator(`.picture-canvas [data-phase-id="${id}"]`);
+  const bar = id => stage(id).locator('[data-role="phase-bar"]').boundingBox();
+  const from = await bar(task.id), to = await bar(predecessor.id);
+  const x = from.x+from.width/2, y = from.y+from.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x,y-7);
+  await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:8});
+  await expect(page.locator('.picture-shift-bar')).toHaveAttribute('data-task-id',successor.id);
+  await expect(page.locator('.picture-deadline-warning')).toContainText('2027-01-18');
+  await page.mouse.up();
+  await expect(stage(task.id)).toHaveAttribute('data-start','2027-02-08');
+  await expect(stage(task.id)).toHaveAttribute('data-end','2027-02-21');
+  await expect(stage(successor.id)).toHaveAttribute('data-start','2027-02-22');
+  await expect(stage(successor.id).locator('[data-role="milestone"]')).toHaveAttribute('data-date','2027-03-28');
+  assert.equal((await draft(page)).projects[0].phases.find(f=>f.id===task.id).milestoneDate,'2027-01-18');
+  await globalClick(page,'undo');
+  assert.deepEqual(await draft(page),model);
+});

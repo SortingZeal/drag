@@ -70,6 +70,31 @@ test('milestone date shortcuts and custom shape preserve nested metadata and his
   await expect(label).toHaveValue('Sign-off');
 });
 
+test('follow task end survives reload, handles open ends and can be fixed again',async({page})=>{
+  await open(page);
+  const mode=page.locator('[data-milestone-mode]');
+  const date=page.locator('[data-field="milestoneDate"]');
+  const marker=page.locator('#gantt [data-id="a"] .bar-milestone');
+  await expect(mode).toHaveValue('fixed');
+  await mode.selectOption('end');
+  await expect(marker).toHaveAttribute('data-date','2026-01-10');
+  await page.locator('[data-field="end"]').fill('2026-01-13');
+  await page.locator('[data-field="end"]').press('Tab');
+  await expect(marker).toHaveAttribute('data-date','2026-01-13');
+  await page.locator('[data-check="open_end"]').check();
+  await expect(page.locator('.milestone-controls output')).toContainText('等候任務結束日');
+  await page.locator('[data-check="open_end"]').uncheck();
+  await page.reload();
+  await page.locator('[data-select-f="0:0"] .tree-label').click();
+  await expect(mode).toHaveValue('end');
+  await mode.selectOption('fixed');
+  await expect(date).toHaveValue('2026-01-13');
+  expect((await task(page)).milestone).toEqual({...model.projects[0].phases[0].milestone,date:'2026-01-13'});
+  await page.locator('[data-field="end"]').fill('2026-01-15');
+  await page.locator('[data-field="end"]').press('Tab');
+  await expect(marker).toHaveAttribute('data-date','2026-01-13');
+});
+
 test('quick slider saves on release, records one report and can be undone', async ({page}) => {
   await open(page);
   await page.locator('[data-action="tracking"]').click();
