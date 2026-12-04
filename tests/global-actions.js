@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+
 const PROJECT = new Set(['save', 'import', 'settings']);
 const IMAGE = new Set(['svg', 'png', 'gif']);
 
@@ -44,4 +46,25 @@ export async function selectTimelineScale(page, scale) {
   const ruler = page.locator('.timeline-date-dock');
   await ruler.click({position:{x:24,y:18}});
   await page.locator(`#timeline-scale-menu [data-scale="${scale}"]`).click();
+}
+
+
+export async function checkFontEditAtInspectorBottom(page, size) {
+  const editor = page.locator('#editor');
+  const font = editor.locator('[data-field="fontSize"]');
+  await font.focus();
+  const before = await editor.evaluate(node => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  expect(before).toBeGreaterThan(50);
+  await font.fill(String(size));
+  await font.blur();
+  await expect(font).toHaveValue(String(size));
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('drag.draft')).projects[0].phases[0].fontSize)).toBe(size);
+  const after = await editor.evaluate(async node => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {position:node.scrollTop, limit:node.scrollHeight - node.clientHeight};
+  });
+  expect(Math.abs(after.position - Math.min(before, after.limit))).toBeLessThanOrEqual(2);
 }

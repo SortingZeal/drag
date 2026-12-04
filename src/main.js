@@ -494,11 +494,13 @@ function fittingTimelineView(tasks,width){
  return best;
 }
 function render(preserveScroll=false){
+const editorScroll=readEditorScroll();
 toolbarCustomization?.destroy?.();
 trackingPage?.destroy();trackingPage=null;
 const chartAnchor=inspectorPopover?.anchor;
 inspectorPopover?.destroy();inspectorPopover=null;
-const panelScroll=['aside','#editor'].map(selector=>{const node=app.querySelector(selector);return node?{selector,top:node.scrollTop,left:node.scrollLeft}:null;}).filter(Boolean);
+const oldAside=app.querySelector('aside');
+const asideScroll=oldAside && {top:oldAside.scrollTop,left:oldAside.scrollLeft};
 const preview=app.querySelector('.preview');
 const floatingBox=sidebarState.mode==='floating'?app.querySelector('aside.is-floating')?.getBoundingClientRect():null;
 sidebarPanel?.destroy();sidebarPanel=null;
@@ -526,7 +528,8 @@ if(mode==='tracking'){
  if(mode==='timeline')renderGantt(false,pos||timelinePosition);else renderReport();
 }
 restoreHeader(app,headerState);
-for(const position of panelScroll){const node=app.querySelector(position.selector);if(node){node.scrollTop=position.top;node.scrollLeft=position.left;}}
+const aside=app.querySelector('aside');
+if(aside && asideScroll){aside.scrollTop=asideScroll.top;aside.scrollLeft=asideScroll.left;}
 applyUISize();wire();if(mode==='timeline'&&mobileLayout.matches){app.querySelectorAll('#tree [draggable]').forEach(node=>{node.draggable=false;});addMobileSortControls();}
 if(!mobileLayout.matches&&mode==='timeline')sidebarPanel=new SidebarPanel(app.querySelector('main'),sidebarState,state=>localStorage.setItem('drag.sidebar',JSON.stringify(state)));applyUISize();if(sidebarPanel&&floatingBox&&sidebarState.mode==='floating'){
  const difference=floatingBox.top-app.querySelector('aside').getBoundingClientRect().top;
@@ -540,7 +543,7 @@ if(mode==='timeline'){
  let lastWidth=app.querySelector('.preview').getBoundingClientRect().width;
  timelineFitObserver=new ResizeObserver(()=>{const width=app.querySelector('.preview')?.getBoundingClientRect().width||0;if(!timelineFitEnabled||!gantt||Math.abs(width-lastWidth)<8)return;lastWidth=width;if(fittingTimelineView(taskList(),width)!==view)renderGantt(true);});
  timelineFitObserver.observe(app.querySelector('.preview'));
-}anchorInspector();updateControls();rememberWorkspace();}
+}anchorInspector();restoreEditorScroll(editorScroll);updateControls();rememberWorkspace();}
 function setWorkspaceMode(nextMode){
  if(mode===nextMode)return;
  if(trackingPage && !trackingPage.commitProgress())return;
@@ -584,6 +587,7 @@ function anchorInspector(){
  if(main&&anchor)main.style.setProperty('--selected-row-y',`${anchor.getBoundingClientRect().top-main.getBoundingClientRect().top}px`);
 }
 function selectItem(project,phase,fromOutline=false,chartAnchor=null){
+const editorScroll=readEditorScroll();
  if(fromOutline)explicitOutlineSelection=true;
 selected={project,phase};
 const tree=app.querySelector('#tree');
@@ -597,8 +601,18 @@ if(previous!==row) {
 if(explicitOutlineSelection&&row)setOutlineTabStop(tree,row.closest('[role="group"][hidden]')?projectRow:row);
 if(fromOutline)displayInspector(true,chartAnchor);
 else anchorInspector();
-const editor=app.querySelector('#editor'),top=editor.scrollTop,left=editor.scrollLeft;
-renderEditor();editor.scrollTop=top;editor.scrollLeft=left;
+renderEditor();restoreEditorScroll(editorScroll);
+}
+function readEditorScroll(){
+ const editor=app.querySelector('#editor');
+ return editor && {entity:editor.dataset.entity,top:editor.scrollTop,left:editor.scrollLeft};
+}
+function restoreEditorScroll(saved){
+ const editor=app.querySelector('#editor');
+ if(!editor)return;
+ const sameEntity=saved && saved.entity===editor.dataset.entity;
+ editor.scrollTop=sameEntity?saved.top:0;
+ editor.scrollLeft=sameEntity?saved.left:0;
 }
 let iconExpanded=false;
 const iconChoices=()=>[['★',t('星星','Star')],['🏆',t('獎盃','Trophy')],['⚙',t('齒輪','Gear')],['▣',t('螢幕','Screen')],['🛡',t('盾牌','Shield')],['👥',t('團隊','Team')],['🔗',t('連結','Link')],['🔍',t('搜尋','Search')],['✓',t('勾選','Check')],['⚑',t('旗幟','Flag')],['◆',t('菱形','Diamond')],['●',t('圓點','Dot')],['✦',t('閃光','Sparkle')],['💡',t('燈泡','Light bulb')],['📌',t('圖釘','Pin')],['🚀',t('火箭','Rocket')]];
@@ -622,8 +636,9 @@ function projectProgressMarkup(project) {
 }
 function renderEditor(){
 const panel=document.querySelector('#editor'),p=model.projects[selected.project];
-if(!p){panel.innerHTML='';return;}
+if(!p){delete panel.dataset.entity;panel.innerHTML='';return;}
 const f=selected.phase===null?null:p.phases[selected.phase],target=f||p;
+panel.dataset.entity=JSON.stringify([files.activeId,f?'task':'project',target.id]);
 const fields=f?[['label',t('任務名稱','Task name'),'text'],['start',t('開始日期','Start date'),'date'],['end',t('結束日期','End date'),'date']]:[['name',t('專案名稱','Project name'),'text'],['color',t('專案配色','Project color'),'color']];
 const selectedIcon=String(target.icon??(f?'':'▣'));
 const fieldMarkup=keys=>fields.filter(([key])=>keys.includes(key)).map(([key,label,type])=>`<label>${label}<div class="field"><input data-field="${key}" type="${type}" value="${esc(target[key]??(type==='color'?'#64748b':''))}"/></div></label>`).join('');

@@ -1,4 +1,4 @@
-import { selectTimelineScale, globalClick, clickAction, selectSnap, openViewOptions, openViewSection, currentDocument, chooseDocument } from './global-actions.js';
+import { checkFontEditAtInspectorBottom, selectTimelineScale, globalClick, clickAction, selectSnap, openViewOptions, openViewSection, currentDocument, chooseDocument } from './global-actions.js';
 import { test } from 'node:test';
 import verifyTrackingPeriod from './desktop-tracking.cjs';
 import assert from 'node:assert/strict';
@@ -1092,6 +1092,11 @@ test('packaged on-hold phases preserve progress across save and import', {timeou
   await expect.poll(()=>draft(page)).toEqual(exported);
   await clickAction(page,'simple');
   await expect(page.locator('.picture-canvas [data-role="phase-status-badge"][aria-label="暫緩"]').first()).toBeVisible();
+  await selectFirstTask(page);
+  await checkFontEditAtInspectorBottom(page, 20);
+  await clickAction(page,'timeline');
+  await selectFirstTask(page);
+  await checkFontEditAtInspectorBottom(page, 21);
 });
 
 test('packaged tracking keeps historical reports when the review period changes', async t => {

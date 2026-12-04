@@ -1,4 +1,4 @@
-import { selectTimelineScale, clickAction, openViewOptions, documentItems, currentDocument, chooseDocument } from './global-actions.js';
+import { checkFontEditAtInspectorBottom, selectTimelineScale, clickAction, openViewOptions, documentItems, currentDocument, chooseDocument } from './global-actions.js';
 import { test, expect } from './audit-fixture.js';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -399,6 +399,11 @@ test('font controls show automatic sizing honestly and preserve a manual choice 
   expect(await draft(page)).toEqual(expected);
   await page.reload();
   expect(await draft(page)).toEqual(expected);
+  await page.locator('[data-select-f="0:0"] .tree-label').click();
+  await checkFontEditAtInspectorBottom(page, 20);
+  await clickAction(page, 'simple');
+  await page.locator('.picture-canvas [data-phase-index]').first().press('Enter');
+  await checkFontEditAtInspectorBottom(page, 21);
 });
 
 
