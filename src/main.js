@@ -494,7 +494,10 @@ function fittingTimelineView(tasks,width){
  return best;
 }
 function render(preserveScroll=false){
-const editorScroll=readEditorScroll();
+// The popover loses its height during teardown. Capture the scroll position
+// before that happens and restore it once the replacement panel is positioned.
+const oldEditor=app.querySelector('#editor');
+const editorScroll=oldEditor && {top:oldEditor.scrollTop,left:oldEditor.scrollLeft};
 toolbarCustomization?.destroy?.();
 trackingPage?.destroy();trackingPage=null;
 const chartAnchor=inspectorPopover?.anchor;
@@ -543,7 +546,10 @@ if(mode==='timeline'){
  let lastWidth=app.querySelector('.preview').getBoundingClientRect().width;
  timelineFitObserver=new ResizeObserver(()=>{const width=app.querySelector('.preview')?.getBoundingClientRect().width||0;if(!timelineFitEnabled||!gantt||Math.abs(width-lastWidth)<8)return;lastWidth=width;if(fittingTimelineView(taskList(),width)!==view)renderGantt(true);});
  timelineFitObserver.observe(app.querySelector('.preview'));
-}anchorInspector();restoreEditorScroll(editorScroll);updateControls();rememberWorkspace();}
+}anchorInspector();
+const editor=app.querySelector('#editor');
+if(editor && editorScroll){editor.scrollTop=editorScroll.top;editor.scrollLeft=editorScroll.left;}
+updateControls();rememberWorkspace();}
 function setWorkspaceMode(nextMode){
  if(mode===nextMode)return;
  if(trackingPage && !trackingPage.commitProgress())return;
@@ -587,7 +593,6 @@ function anchorInspector(){
  if(main&&anchor)main.style.setProperty('--selected-row-y',`${anchor.getBoundingClientRect().top-main.getBoundingClientRect().top}px`);
 }
 function selectItem(project,phase,fromOutline=false,chartAnchor=null){
-const editorScroll=readEditorScroll();
  if(fromOutline)explicitOutlineSelection=true;
 selected={project,phase};
 const tree=app.querySelector('#tree');
@@ -601,18 +606,8 @@ if(previous!==row) {
 if(explicitOutlineSelection&&row)setOutlineTabStop(tree,row.closest('[role="group"][hidden]')?projectRow:row);
 if(fromOutline)displayInspector(true,chartAnchor);
 else anchorInspector();
-renderEditor();restoreEditorScroll(editorScroll);
-}
-function readEditorScroll(){
- const editor=app.querySelector('#editor');
- return editor && {entity:editor.dataset.entity,top:editor.scrollTop,left:editor.scrollLeft};
-}
-function restoreEditorScroll(saved){
- const editor=app.querySelector('#editor');
- if(!editor)return;
- const sameEntity=saved && saved.entity===editor.dataset.entity;
- editor.scrollTop=sameEntity?saved.top:0;
- editor.scrollLeft=sameEntity?saved.left:0;
+const editor=app.querySelector('#editor'),top=editor.scrollTop,left=editor.scrollLeft;
+renderEditor();editor.scrollTop=top;editor.scrollLeft=left;
 }
 let iconExpanded=false;
 const iconChoices=()=>[['★',t('星星','Star')],['🏆',t('獎盃','Trophy')],['⚙',t('齒輪','Gear')],['▣',t('螢幕','Screen')],['🛡',t('盾牌','Shield')],['👥',t('團隊','Team')],['🔗',t('連結','Link')],['🔍',t('搜尋','Search')],['✓',t('勾選','Check')],['⚑',t('旗幟','Flag')],['◆',t('菱形','Diamond')],['●',t('圓點','Dot')],['✦',t('閃光','Sparkle')],['💡',t('燈泡','Light bulb')],['📌',t('圖釘','Pin')],['🚀',t('火箭','Rocket')]];
@@ -636,9 +631,8 @@ function projectProgressMarkup(project) {
 }
 function renderEditor(){
 const panel=document.querySelector('#editor'),p=model.projects[selected.project];
-if(!p){delete panel.dataset.entity;panel.innerHTML='';return;}
+if(!p){panel.innerHTML='';return;}
 const f=selected.phase===null?null:p.phases[selected.phase],target=f||p;
-panel.dataset.entity=JSON.stringify([files.activeId,f?'task':'project',target.id]);
 const fields=f?[['label',t('任務名稱','Task name'),'text'],['start',t('開始日期','Start date'),'date'],['end',t('結束日期','End date'),'date']]:[['name',t('專案名稱','Project name'),'text'],['color',t('專案配色','Project color'),'color']];
 const selectedIcon=String(target.icon??(f?'':'▣'));
 const fieldMarkup=keys=>fields.filter(([key])=>keys.includes(key)).map(([key,label,type])=>`<label>${label}<div class="field"><input data-field="${key}" type="${type}" value="${esc(target[key]??(type==='color'?'#64748b':''))}"/></div></label>`).join('');
