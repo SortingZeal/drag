@@ -8,6 +8,7 @@ const statusOptions = [
   {label: ['進行中', 'In progress'], progress: undefined},
   {label: ['受阻', 'Blocked'], progress: undefined},
   {label: ['已完成', 'Completed'], progress: 100},
+  {label: ['暫緩', 'On hold'], keepProgress: true},
 ];
 
 export function taskTrackingFields(task, quick, esc) {
@@ -90,14 +91,15 @@ export function bindTrackingControls(root, savePreset) {
   for (const button of choices) button.onclick = () => {
     const preset = statusOptions[Number(button.dataset.statusChoice)];
     const label = preset.label.includes(status.value) ? status.value : t(...preset.label);
-    const percent = String(preset.progress ?? '');
+    const keepProgress = preset.keepProgress && taskProgress(progress.value) !== 100;
+    const percent = keepProgress ? progress.value : String(preset.progress ?? '');
     priorStatus = undefined;
     if (label === status.value && percent === progress.value) return;
     status.value = label;
     progress.value = percent;
     status.dispatchEvent(new Event('input', {bubbles: true}));
     if (savePreset) {
-      savePreset({status: label, progress: preset.progress});
+      savePreset(keepProgress ? {status: label} : {status: label, progress: preset.progress});
       if (!root.isConnected) document.querySelector(`#editor [data-status-choice="${button.dataset.statusChoice}"]`)?.focus({preventScroll:true});
     }
   };

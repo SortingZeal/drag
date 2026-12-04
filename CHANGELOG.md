@@ -1,4 +1,4 @@
-# v5.36.1
+# v5.36.2
 
-- Mac 與 Windows 的「關於」頁保留「開啟資料位置」按鈕，並隱藏本機完整路徑。
-- In the Mac and Windows apps, About keeps the Open data folder button and hides the full local path.
+- 階段狀態新增「暫緩」。可以在追蹤頁篩選暫緩的任務；時間軸和圖檔也會顯示暫緩標籤。
+- Choose On hold as a stage status, filter for paused tasks in Tracking, and see their badges in Timeline and Picture.

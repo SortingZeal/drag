@@ -46,7 +46,7 @@ test('phase status suggestions follow the interface language while custom text a
   await task.click();
   const options = () => page.locator('#phase-status-options option').evaluateAll(nodes => nodes.map(node => node.value));
   await expect(field(page, 'status')).toHaveAttribute('list', 'phase-status-options');
-  expect(await options()).toEqual(['未開始', '進行中', '受阻', '已完成']);
+  expect(await options()).toEqual(['未開始', '進行中', '受阻', '已完成', '暫緩']);
   await enter(page, 'status', '已完成');
   await expect(field(page, 'progress')).toHaveValue('');
   await enter(page, 'progress', '0');
@@ -55,7 +55,7 @@ test('phase status suggestions follow the interface language while custom text a
   await enter(page, 'progress', '37.5');
   await page.locator('#workspace-language').selectOption('en');
   await expect(field(page, 'status')).toHaveAccessibleName('Phase status');
-  expect(await options()).toEqual(['Not started', 'In progress', 'Blocked', 'Completed']);
+  expect(await options()).toEqual(['Not started', 'In progress', 'Blocked', 'Completed', 'On hold']);
   await expect(field(page, 'status')).toHaveValue('Waiting for A & B');
   await expect(field(page, 'progress')).toHaveValue('37.5');
   await enter(page, 'progress', '');

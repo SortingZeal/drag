@@ -39,6 +39,8 @@
 .review-reason {font-size:.82em;color:var(--studio-muted)}
 .review-reason + .review-reason::before {content:'·';margin-inline-end:4px}
 .review-reason[data-kind=blocked],.review-reason[data-kind=overdue] {color:#a43c2e}
+.review-reason[data-kind=onHold] {color:#614187}
+:root[data-theme=dark] .review-reason[data-kind=onHold] {color:#d7b8f6}
 :root[data-theme=dark] .review-reason:is([data-kind=blocked],[data-kind=overdue]) {color:#ffb49c}
 #tracking-page .weekly-end,#tracking-page .weekly-progress {text-align:start}
 #tracking-page .weekly-end {font-size:.95em;white-space:nowrap}

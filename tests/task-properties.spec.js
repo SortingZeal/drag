@@ -128,10 +128,16 @@ test('status presets set, clear and reapply progress as one reversible edit', as
     expect(saved.progress).toBe(progress);
   }
   await preset(3, 100, '已完成');
+  await preset(4, undefined, '暫緩');
   await preset(0, 0, '未開始');
+  await preset(4, 0, '暫緩');
   await preset(1, undefined, '進行中');
   await exact.fill('42.5'); await exact.press('Enter');
   await preset(1, undefined, '進行中');
+  await globalClick(page, 'undo');
+  expect(await task(page)).toMatchObject({status:'進行中',progress:42.5});
+  await preset(4, 42.5, '暫緩');
+  await expect(page.locator('#editor').getByRole('button', {name:'暫緩', exact:true})).toHaveAttribute('aria-pressed', 'true');
   await globalClick(page, 'undo');
   expect(await task(page)).toMatchObject({status:'進行中',progress:42.5});
   await preset(2, undefined, '受阻');
@@ -153,7 +159,13 @@ test('English tracking presets save progress and status together on click', asyn
     expect(saved.progress).toBe(value === '' ? undefined : Number(value));
     expect(saved.status).toBe(['Not started','In progress','Blocked','Completed'][index]);
   }
+  await form.getByRole('button',{name:'On hold',exact:true}).click();
+  await expect(progress).toHaveValue('');
   const before=await task(page);
+  expect(before.status).toBe('On hold');
+  const held=page.locator('[data-weekly-filter="onHold"]');
+  await expect(held.locator('b')).toHaveText('1');
+  await expect(page.locator('[data-weekly-filter="blocked"] b')).toHaveText('0');
   await form.locator('[data-status-choice="3"]').click();
   await form.locator('[data-weekly-save]').click();
   expect(await task(page)).toMatchObject({status:'Completed',progress:100});

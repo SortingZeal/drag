@@ -1,12 +1,13 @@
 import { isValidDate, taskProgress } from './model.js';
 import { statusKind } from './task-glyphs.js';
 
-const kinds = ['blocked', 'overdue', 'unconfirmed', 'pending', 'due', 'unreported', 'reported'];
+const kinds = ['blocked', 'overdue', 'unconfirmed', 'onHold', 'pending', 'due', 'unreported', 'reported'];
 export const reviewLabels = {
   all: ['全部追蹤項目', 'All review items'],
   pending: ['本期待回報', 'Awaiting update'],
   reported: ['本期已回報', 'Reported'],
   blocked: ['受阻', 'Blocked'],
+  onHold: ['暫緩', 'On hold'],
   due: ['本週到期', 'Due this week'],
   overdue: ['已逾期', 'Overdue'],
   unconfirmed: ['到期待確認', 'Past due, unconfirmed'],
@@ -54,7 +55,8 @@ export function weeklyEntries(projects, filter = 'all', today = new Date(), rang
       const end = historical ? latest.end : task.open_end ? null : task.end;
       const status = historical ? latest.status : task.status;
       const reasons = [];
-      if (statusKind(status) === 'blocked' && progress !== 100) reasons.push('blocked');
+      const phaseStatus = statusKind(status);
+      if (progress !== 100 && (phaseStatus === 'blocked' || phaseStatus === 'onHold')) reasons.push(phaseStatus);
       const asOf = historical ? range.to : start;
       if (progress !== 100 && end && end < asOf) reasons.push(progress === null ? 'unconfirmed' : 'overdue');
       else if (progress !== 100 && end && (!range.to || end <= range.to)) reasons.push('due');

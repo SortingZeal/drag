@@ -1070,6 +1070,30 @@ test('packaged task properties open next to the outline, resize and preserve the
  assert.deepEqual(await draft(page),model);
 });
 
+test('packaged on-hold phases preserve progress across save and import', {timeout:60000}, async t => {
+  const {instance,page,directory} = await isolated(t);
+  const model = fixture();
+  Object.assign(model.projects[0].phases[0], {status:'進行中',progress:42.5});
+  await importModel(page,model);
+  await selectFirstTask(page);
+  const onHold = page.locator('#editor').getByRole('button',{name:'暫緩',exact:true});
+  await onHold.click();
+  await expect(onHold).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#editor [data-task-progress]')).toHaveValue('42.5');
+  const saved = await download(instance,page,directory,'save');
+  const exported = JSON.parse(saved.bytes);
+  assert.equal(exported.projects[0].phases[0].status,'暫緩');
+  assert.equal(exported.projects[0].phases[0].progress,42.5);
+  await globalClick(page,'undo');
+  assert.deepEqual(await draft(page),model);
+  const selecting = page.waitForEvent('filechooser');
+  await clickAction(page,'import');
+  await (await selecting).setFiles(saved.target);
+  await expect.poll(()=>draft(page)).toEqual(exported);
+  await clickAction(page,'simple');
+  await expect(page.locator('.picture-canvas [data-role="phase-status-badge"][aria-label="暫緩"]').first()).toBeVisible();
+});
+
 test('packaged tracking keeps historical reports when the review period changes', async t => {
   const { page } = await isolated(t);
   const model = fixture();
